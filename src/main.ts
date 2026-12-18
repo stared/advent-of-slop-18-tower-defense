@@ -30,7 +30,8 @@ const MAZE = [
   '.#...#.....',
   '...........',
 ];
-const INITIAL_SUPPLIES: Record<PlaceTool, number> = { tree: 10, campfire: 3, firework: 2 };
+const COSTS: Record<PlaceTool, number> = { tree: 2, campfire: 4, firework: 3 };
+const STARTING_GOLD = 20;
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -41,6 +42,7 @@ app.innerHTML = `
       <span class="game-title">SNOWMAN MARCH</span>
       <div class="stats" aria-label="Game status">
         <span>Time <strong id="time">60</strong>s</span>
+        <span>Gold <strong id="gold">20</strong></span>
         <span>Lives <strong id="lives">♥♥♥</strong></span>
         <span>Snowmen <strong id="snowman-count">1</strong></span>
       </div>
@@ -51,9 +53,9 @@ app.innerHTML = `
     </div>
     <div class="controls" aria-label="Game controls">
       <div class="tool-grid">
-        <button type="button" class="tool selected" data-tool="tree">Tree <span class="count">10</span></button>
-        <button type="button" class="tool" data-tool="campfire">Campfire <span class="count">3</span></button>
-        <button type="button" class="tool" data-tool="firework">Firework <span class="count">2</span></button>
+        <button type="button" class="tool selected" data-tool="tree">Tree <span class="price">2</span></button>
+        <button type="button" class="tool" data-tool="campfire">Campfire <span class="price">4</span></button>
+        <button type="button" class="tool" data-tool="firework">Firework <span class="price">3</span></button>
         <button type="button" class="tool" data-tool="remove">Remove</button>
       </div>
       <p id="message" class="message" role="status"></p>
@@ -68,8 +70,10 @@ function required<T extends Element>(selector: string): T {
 }
 
 const canvas = required<HTMLCanvasElement>('#game');
+const canvasWrap = required<HTMLElement>('.canvas-wrap');
 const messageElement = required<HTMLElement>('#message');
 const timeElement = required<HTMLElement>('#time');
+const goldElement = required<HTMLElement>('#gold');
 const livesElement = required<HTMLElement>('#lives');
 const snowmanCountElement = required<HTMLElement>('#snowman-count');
 const restartButton = required<HTMLButtonElement>('#restart');
@@ -81,11 +85,23 @@ const ctx: CanvasRenderingContext2D = context;
 canvas.width = COLS * TILE;
 canvas.height = ROWS * TILE;
 
+function resizeCanvas(): void {
+  const rect = canvasWrap.getBoundingClientRect();
+  const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  canvas.style.width = `${canvas.width * scale}px`;
+  canvas.style.height = `${canvas.height * scale}px`;
+}
+
+new ResizeObserver(resizeCanvas).observe(canvasWrap);
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
 let trees = new Set<string>();
 let campfires = new Set<string>();
 let fireworks = new Set<string>();
 let snowmen: Snowman[] = [];
-let supplies: Record<PlaceTool, number> = { ...INITIAL_SUPPLIES };
+let gold = STARTING_GOLD;
 let selectedTool: Tool = 'tree';
 let lives = 3;
 let elapsed = 0;
@@ -246,8 +262,9 @@ function placeAt(point: Point, tool: PlaceTool): void {
     setMessage('That tile is already occupied.');
     return;
   }
-  if (supplies[tool] <= 0) {
-    setMessage(`No ${tool}s left. Remove one to get it back.`);
+  const cost = COSTS[tool];
+  if (gold < cost) {
+    setMessage(`Need ${cost} gold to build that.`);
     return;
   }
 
@@ -265,24 +282,24 @@ function placeAt(point: Point, tool: PlaceTool): void {
     fireworks.add(tileKey);
   }
 
-  supplies[tool] -= 1;
-  setMessage(`${tool === 'tree' ? 'Tree' : tool === 'campfire' ? 'Campfire' : 'Firework'} placed.`);
+  gold -= cost;
+  setMessage(`${tool === 'tree' ? 'Tree' : tool === 'campfire' ? 'Campfire' : 'Firework'} built for ${cost} gold.`);
   updateUI();
 }
 
 function removeAt(point: Point): void {
   const tileKey = key(point);
   if (trees.delete(tileKey)) {
-    supplies.tree += 1;
+    gold += COSTS.tree;
   } else if (campfires.delete(tileKey)) {
-    supplies.campfire += 1;
+    gold += COSTS.campfire;
   } else if (fireworks.delete(tileKey)) {
-    supplies.firework += 1;
+    gold += COSTS.firework;
   } else {
     setMessage('Nothing to remove on that tile.');
     return;
   }
-  setMessage('Item removed and returned to your supplies.');
+  setMessage('Item removed and refunded.');
   updateUI();
 }
 
@@ -292,6 +309,7 @@ function isTool(value: string | undefined): value is Tool {
 
 function updateUI(): void {
   timeElement.textContent = String(Math.max(0, Math.ceil((GAME_DURATION - elapsed) / 1000)));
+  goldElement.textContent = String(gold);
   livesElement.textContent = '♥'.repeat(lives) + '♡'.repeat(3 - lives);
   snowmanCountElement.textContent = String(snowmen.length);
 
@@ -299,9 +317,9 @@ function updateUI(): void {
     const tool = button.dataset.tool;
     if (!isTool(tool)) continue;
     button.classList.toggle('selected', tool === selectedTool);
-    const count = button.querySelector<HTMLElement>('.count');
-    if (count !== null) count.textContent = tool === 'remove' ? '' : String(supplies[tool]);
-    button.disabled = status !== 'playing' || (tool !== 'remove' && supplies[tool] <= 0);
+    const price = button.querySelector<HTMLElement>('.price');
+    if (price !== null) price.textContent = tool === 'remove' ? '' : String(COSTS[tool]);
+    button.disabled = status !== 'playing' || (tool !== 'remove' && gold < COSTS[tool]);
   }
 }
 
@@ -310,7 +328,7 @@ function resetGame(): void {
   campfires = new Set<string>();
   fireworks = new Set<string>();
   snowmen = [];
-  supplies = { ...INITIAL_SUPPLIES };
+  gold = STARTING_GOLD;
   selectedTool = 'tree';
   lives = 3;
   elapsed = 0;
@@ -320,7 +338,7 @@ function resetGame(): void {
   hover = null;
   flashes = [];
   spawnSnowman();
-  setMessage('Place trees to reroute snowmen. Campfires hurt nearby tiles; fireworks explode on contact.');
+  setMessage('Build with gold: trees reroute, campfires hurt nearby tiles, fireworks explode.');
   updateUI();
 }
 
@@ -365,6 +383,11 @@ function drawTree(point: Point): void {
 
 function drawCampfire(point: Point): void {
   const c = center(point);
+  ctx.fillStyle = '#52616b';
+  ctx.fillRect(c.x - 17, c.y + 14, 34, 8);
+  ctx.fillStyle = '#71808c';
+  ctx.fillRect(c.x - 17, c.y + 14, 10, 8);
+  ctx.fillRect(c.x + 7, c.y + 14, 10, 8);
   ctx.strokeStyle = '#7b4a2d';
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -389,6 +412,10 @@ function drawCampfire(point: Point): void {
 
 function drawFirework(point: Point): void {
   const c = center(point);
+  ctx.fillStyle = '#52616b';
+  ctx.fillRect(c.x - 13, c.y + 13, 26, 7);
+  ctx.fillStyle = '#71808c';
+  ctx.fillRect(c.x - 13, c.y + 13, 26, 2);
   ctx.fillStyle = '#e63946';
   ctx.fillRect(c.x - 8, c.y - 12, 16, 25);
   ctx.fillStyle = '#f1faee';
@@ -478,6 +505,30 @@ function drawEndpoint(point: Point, label: string, color: string, symbol: string
   ctx.fillText(label, c.x, c.y + 17);
 }
 
+function drawWorkshop(point: Point): void {
+  const c = center(point);
+  ctx.fillStyle = '#f8d47a';
+  ctx.fillRect(point.x * TILE + 2, point.y * TILE + 2, TILE - 4, TILE - 4);
+  ctx.fillStyle = '#b8232f';
+  ctx.fillRect(c.x - 16, c.y - 2, 32, 20);
+  ctx.fillStyle = '#f4f8fb';
+  ctx.beginPath();
+  ctx.moveTo(c.x - 21, c.y - 2);
+  ctx.lineTo(c.x, c.y - 20);
+  ctx.lineTo(c.x + 21, c.y - 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#17324d';
+  ctx.fillRect(c.x - 4, c.y + 7, 8, 11);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(c.x - 12, c.y + 2, 5, 5);
+  ctx.fillRect(c.x + 7, c.y + 2, 5, 5);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 8px ui-monospace, monospace';
+  ctx.fillText('SANTA', c.x, c.y + 23);
+}
+
 function draw(): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -485,12 +536,12 @@ function draw(): void {
     for (let x = 0; x < COLS; x += 1) {
       const point = { x, y };
       if (isMazeWall(point)) {
-        ctx.fillStyle = '#9fb3c8';
+        ctx.fillStyle = '#60788c';
         ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-        ctx.fillStyle = '#c7d5e0';
+        ctx.fillStyle = '#a9c0d0';
         ctx.fillRect(x * TILE + 5, y * TILE + 5, TILE - 10, 5);
       } else {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#eef7fb' : '#e4f0f6';
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#e4f0f6' : '#d5e7f0';
         ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
       }
       ctx.strokeStyle = '#c8dce8';
@@ -512,7 +563,7 @@ function draw(): void {
   }
 
   drawEndpoint(SPAWN, '', '#b9e4f5', '→');
-  drawEndpoint(GOAL, 'SANTA', '#f8d47a', '⌂');
+  drawWorkshop(GOAL);
 
   if (hover !== null && status === 'playing') {
     ctx.strokeStyle = '#e76f51';
