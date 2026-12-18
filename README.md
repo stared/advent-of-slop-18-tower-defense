@@ -1,32 +1,31 @@
-# My Advent of AI Slop entry
+# Snowman March
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+A minimal tile-based tower defense game for [Advent of AI Slop, Day 18](https://advent-of-slop.quesma.com/day/18/).
+Snowmen march toward the North Pole; survive for 60 seconds.
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+## Play
 
-## Publishing
+- **Rock** blocks a tile and reroutes snowmen. A rock cannot seal every route.
+- **Campfire** damages snowmen in the surrounding eight tiles on each march.
+- **Firework** explodes when a snowman steps on it, damaging nearby snowmen.
+- **Remove** takes an item back and refunds its supply.
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
+Click a tool, then click a tile. The game has limited supplies and three lives.
 
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
+## Sources
 
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
+No external data, images, or sounds are used. All game graphics are drawn with Canvas.
 
-## More
+## How it was made
 
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
+- Model: Mistral 5 Nano 95B-A7B BF16-MXFP4
+- Agent: OpenCode
+- Tokens: not measured in this session
 
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+## Development
 
 ```sh
 pnpm install
 pnpm dev      # http://localhost:5173/
-pnpm build
+pnpm build    # typecheck and build to dist/
 ```

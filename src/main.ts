@@ -1,4 +1,565 @@
-// The page starts here. This line only shows that it is published.
+import './style.css';
+
+type Point = { x: number; y: number };
+type Snowman = Point & { hp: number };
+type PlaceTool = 'rock' | 'campfire' | 'firework';
+type Tool = PlaceTool | 'remove';
+type GameStatus = 'playing' | 'won' | 'lost';
+
+const COLS = 11;
+const ROWS = 7;
+const TILE = 56;
+const SPAWN: Point = { x: 0, y: 3 };
+const GOAL: Point = { x: COLS - 1, y: 3 };
+const GAME_DURATION = 60_000;
+const MOVE_INTERVAL = 700;
+const SPAWN_INTERVAL = 3_500;
+const DIRECTIONS: Point[] = [
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+  { x: -1, y: 0 },
+];
+const INITIAL_SUPPLIES: Record<PlaceTool, number> = { rock: 10, campfire: 3, firework: 2 };
+
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
-app.textContent = 'Nothing here yet.';
+
+app.innerHTML = `
+  <div class="game-shell">
+    <header class="game-header">
+      <div>
+        <p class="eyebrow">Day 18 · Tower defense</p>
+        <h1>Snowman March</h1>
+      </div>
+      <div class="stats" aria-label="Game status">
+        <span>Time <strong id="time">60</strong>s</span>
+        <span>Lives <strong id="lives">♥♥♥</strong></span>
+        <span>Snowmen <strong id="snowman-count">1</strong></span>
+      </div>
+    </header>
+    <p class="instructions">
+      Snowmen march one tile at a time toward the North Pole. Build a maze, survive 60 seconds,
+      and keep them from reaching the goal.
+    </p>
+    <div class="game-layout">
+      <div class="canvas-wrap">
+        <canvas id="game" aria-label="Tile-based snowman tower defense game"></canvas>
+      </div>
+      <aside class="controls" aria-label="Game controls">
+        <div class="tool-grid">
+          <button type="button" class="tool selected" data-tool="rock">Rock <span class="count">10</span></button>
+          <button type="button" class="tool" data-tool="campfire">Campfire <span class="count">3</span></button>
+          <button type="button" class="tool" data-tool="firework">Firework <span class="count">2</span></button>
+          <button type="button" class="tool" data-tool="remove">Remove</button>
+        </div>
+        <p class="tool-help">
+          <strong>Rock</strong> blocks and reroutes.<br />
+          <strong>Campfire</strong> hurts snowmen in nearby tiles.<br />
+          <strong>Firework</strong> explodes when stepped on.
+        </p>
+        <p id="message" class="message" role="status"></p>
+        <button id="restart" class="restart" type="button">Restart</button>
+        <p class="hint">Click a tile to place · Remove refunds the item</p>
+      </aside>
+    </div>
+  </div>
+`;
+
+function required<T extends Element>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (element === null) throw new Error(`Missing ${selector}`);
+  return element;
+}
+
+const canvas = required<HTMLCanvasElement>('#game');
+const messageElement = required<HTMLElement>('#message');
+const timeElement = required<HTMLElement>('#time');
+const livesElement = required<HTMLElement>('#lives');
+const snowmanCountElement = required<HTMLElement>('#snowman-count');
+const restartButton = required<HTMLButtonElement>('#restart');
+const toolButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tool]'));
+const context = canvas.getContext('2d');
+if (context === null) throw new Error('Canvas 2D is not available');
+const ctx: CanvasRenderingContext2D = context;
+
+canvas.width = COLS * TILE;
+canvas.height = ROWS * TILE;
+
+let rocks = new Set<string>();
+let campfires = new Set<string>();
+let fireworks = new Set<string>();
+let snowmen: Snowman[] = [];
+let supplies: Record<PlaceTool, number> = { ...INITIAL_SUPPLIES };
+let selectedTool: Tool = 'rock';
+let lives = 3;
+let elapsed = 0;
+let spawnClock = 0;
+let moveClock = 0;
+let status: GameStatus = 'playing';
+let hover: Point | null = null;
+let flashes: Array<Point & { born: number }> = [];
+let previousFrame = performance.now();
+
+function key(point: Point): string {
+  return `${point.x},${point.y}`;
+}
+
+function pointFromKey(value: string): Point {
+  const [x, y] = value.split(',').map(Number);
+  return { x: x ?? 0, y: y ?? 0 };
+}
+
+function isInside(point: Point): boolean {
+  return point.x >= 0 && point.x < COLS && point.y >= 0 && point.y < ROWS;
+}
+
+function isEndpoint(point: Point): boolean {
+  return (point.x === SPAWN.x && point.y === SPAWN.y) || (point.x === GOAL.x && point.y === GOAL.y);
+}
+
+function center(point: Point): Point {
+  return { x: point.x * TILE + TILE / 2, y: point.y * TILE + TILE / 2 };
+}
+
+function findPath(start: Point, blocked: Set<string>, occupied: Set<string> = new Set<string>()): Point[] | null {
+  const queue: Point[] = [start];
+  const visited = new Set<string>([key(start)]);
+  const previous = new Map<string, Point>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === undefined) break;
+    if (current.x === GOAL.x && current.y === GOAL.y) {
+      const path: Point[] = [];
+      let cursor: Point | undefined = current;
+      while (cursor !== undefined) {
+        path.unshift(cursor);
+        cursor = previous.get(key(cursor));
+      }
+      return path;
+    }
+
+    for (const direction of DIRECTIONS) {
+      const next = { x: current.x + direction.x, y: current.y + direction.y };
+      const nextKey = key(next);
+      if (!isInside(next) || visited.has(nextKey) || blocked.has(nextKey) || occupied.has(nextKey)) continue;
+      visited.add(nextKey);
+      previous.set(nextKey, current);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+function routeRemains(blocked: Set<string>): boolean {
+  if (findPath(SPAWN, blocked) === null) return false;
+  return snowmen.every((snowman) => findPath(snowman, blocked) !== null);
+}
+
+function spawnSnowman(): void {
+  if (rocks.has(key(SPAWN)) || snowmen.some((snowman) => key(snowman) === key(SPAWN))) return;
+  snowmen.push({ ...SPAWN, hp: 2 });
+}
+
+function nearCampfire(point: Point): boolean {
+  for (const fireKey of campfires) {
+    const fire = pointFromKey(fireKey);
+    if (Math.max(Math.abs(fire.x - point.x), Math.abs(fire.y - point.y)) <= 1) return true;
+  }
+  return false;
+}
+
+function setMessage(text: string): void {
+  messageElement.textContent = text;
+}
+
+function explode(point: Point): void {
+  if (!fireworks.delete(key(point))) return;
+  flashes.push({ ...point, born: performance.now() });
+  for (const snowman of snowmen) {
+    if (Math.max(Math.abs(snowman.x - point.x), Math.abs(snowman.y - point.y)) <= 1) snowman.hp -= 2;
+  }
+  setMessage('Firework! Snowmen in the nearby tiles take 2 damage.');
+}
+
+function moveSnowmen(): void {
+  const occupied = new Set(snowmen.map((snowman) => key(snowman)));
+
+  for (const snowman of [...snowmen]) {
+    if (snowman.hp <= 0) continue;
+    occupied.delete(key(snowman));
+    const path = findPath(snowman, rocks, occupied);
+    const next = path?.[1];
+    if (next !== undefined) {
+      snowman.x = next.x;
+      snowman.y = next.y;
+      occupied.add(key(snowman));
+      if (fireworks.has(key(next))) explode(snowman);
+    } else {
+      occupied.add(key(snowman));
+    }
+  }
+
+  const remaining: Snowman[] = [];
+  for (const snowman of snowmen) {
+    if (snowman.hp <= 0) continue;
+    if (snowman.x === GOAL.x && snowman.y === GOAL.y) {
+      lives = Math.max(0, lives - 1);
+      setMessage('A snowman reached the North Pole!');
+      continue;
+    }
+    remaining.push(snowman);
+  }
+  snowmen = remaining;
+
+  for (const snowman of snowmen) {
+    if (nearCampfire(snowman)) snowman.hp -= 1;
+  }
+  snowmen = snowmen.filter((snowman) => snowman.hp > 0);
+
+  if (lives === 0) {
+    status = 'lost';
+    setMessage('The snowmen broke through! Try a longer maze and more campfires.');
+  }
+  updateUI();
+}
+
+function placeAt(point: Point, tool: PlaceTool): void {
+  if (status !== 'playing') return;
+  if (isEndpoint(point)) {
+    setMessage('Keep the entrance and North Pole clear.');
+    return;
+  }
+
+  const tileKey = key(point);
+  const occupied = rocks.has(tileKey) || campfires.has(tileKey) || fireworks.has(tileKey) ||
+    snowmen.some((snowman) => key(snowman) === tileKey);
+  if (occupied) {
+    setMessage('That tile is already occupied.');
+    return;
+  }
+  if (supplies[tool] <= 0) {
+    setMessage(`No ${tool}s left. Remove one to get it back.`);
+    return;
+  }
+
+  if (tool === 'rock') {
+    const nextRocks = new Set(rocks);
+    nextRocks.add(tileKey);
+    if (!routeRemains(nextRocks)) {
+      setMessage('That would block every route. Leave a path for the snowmen.');
+      return;
+    }
+    rocks = nextRocks;
+  } else if (tool === 'campfire') {
+    campfires.add(tileKey);
+  } else {
+    fireworks.add(tileKey);
+  }
+
+  supplies[tool] -= 1;
+  setMessage(`${tool === 'rock' ? 'Rock' : tool === 'campfire' ? 'Campfire' : 'Firework'} placed.`);
+  updateUI();
+}
+
+function removeAt(point: Point): void {
+  const tileKey = key(point);
+  if (rocks.delete(tileKey)) {
+    supplies.rock += 1;
+  } else if (campfires.delete(tileKey)) {
+    supplies.campfire += 1;
+  } else if (fireworks.delete(tileKey)) {
+    supplies.firework += 1;
+  } else {
+    setMessage('Nothing to remove on that tile.');
+    return;
+  }
+  setMessage('Item removed and returned to your supplies.');
+  updateUI();
+}
+
+function isTool(value: string | undefined): value is Tool {
+  return value === 'rock' || value === 'campfire' || value === 'firework' || value === 'remove';
+}
+
+function updateUI(): void {
+  timeElement.textContent = String(Math.max(0, Math.ceil((GAME_DURATION - elapsed) / 1000)));
+  livesElement.textContent = '♥'.repeat(lives) + '♡'.repeat(3 - lives);
+  snowmanCountElement.textContent = String(snowmen.length);
+
+  for (const button of toolButtons) {
+    const tool = button.dataset.tool;
+    if (!isTool(tool)) continue;
+    button.classList.toggle('selected', tool === selectedTool);
+    const count = button.querySelector<HTMLElement>('.count');
+    if (count !== null) count.textContent = tool === 'remove' ? '' : String(supplies[tool]);
+    button.disabled = status !== 'playing' || (tool !== 'remove' && supplies[tool] <= 0);
+  }
+}
+
+function resetGame(): void {
+  rocks = new Set<string>();
+  campfires = new Set<string>();
+  fireworks = new Set<string>();
+  snowmen = [];
+  supplies = { ...INITIAL_SUPPLIES };
+  selectedTool = 'rock';
+  lives = 3;
+  elapsed = 0;
+  spawnClock = 0;
+  moveClock = 0;
+  status = 'playing';
+  hover = null;
+  flashes = [];
+  spawnSnowman();
+  setMessage('Place rocks to reroute snowmen. Campfires hurt nearby tiles; fireworks explode on contact.');
+  updateUI();
+}
+
+function drawRock(point: Point): void {
+  const c = center(point);
+  ctx.fillStyle = '#71808c';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y + 4, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#a7b4bc';
+  ctx.beginPath();
+  ctx.arc(c.x - 5, c.y - 3, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#52616b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(c.x + 2, c.y - 8);
+  ctx.lineTo(c.x - 2, c.y + 2);
+  ctx.lineTo(c.x + 5, c.y + 9);
+  ctx.stroke();
+}
+
+function drawCampfire(point: Point): void {
+  const c = center(point);
+  ctx.strokeStyle = '#7b4a2d';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(c.x - 14, c.y + 13);
+  ctx.lineTo(c.x + 14, c.y + 3);
+  ctx.moveTo(c.x - 14, c.y + 3);
+  ctx.lineTo(c.x + 14, c.y + 13);
+  ctx.stroke();
+  ctx.fillStyle = '#f77f00';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 21);
+  ctx.quadraticCurveTo(c.x + 18, c.y - 2, c.x, c.y + 11);
+  ctx.quadraticCurveTo(c.x - 18, c.y - 2, c.x, c.y - 21);
+  ctx.fill();
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 10);
+  ctx.quadraticCurveTo(c.x + 8, c.y, c.x, c.y + 7);
+  ctx.quadraticCurveTo(c.x - 8, c.y, c.x, c.y - 10);
+  ctx.fill();
+}
+
+function drawFirework(point: Point): void {
+  const c = center(point);
+  ctx.fillStyle = '#e63946';
+  ctx.fillRect(c.x - 8, c.y - 12, 16, 25);
+  ctx.fillStyle = '#f1faee';
+  ctx.fillRect(c.x - 8, c.y - 3, 16, 5);
+  ctx.strokeStyle = '#f4a261';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 12);
+  ctx.lineTo(c.x + 5, c.y - 21);
+  ctx.moveTo(c.x + 5, c.y - 21);
+  ctx.lineTo(c.x + 11, c.y - 18);
+  ctx.moveTo(c.x + 5, c.y - 21);
+  ctx.lineTo(c.x + 2, c.y - 27);
+  ctx.stroke();
+}
+
+function drawSnowman(snowman: Snowman): void {
+  const c = center(snowman);
+  ctx.fillStyle = 'rgba(23, 50, 77, 0.18)';
+  ctx.beginPath();
+  ctx.ellipse(c.x, c.y + 21, 17, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#6b4f3a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(c.x - 12, c.y + 5);
+  ctx.lineTo(c.x - 23, c.y - 3);
+  ctx.moveTo(c.x + 12, c.y + 5);
+  ctx.lineTo(c.x + 23, c.y - 3);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#b8d4e2';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y + 9, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(c.x, c.y - 11, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#17324d';
+  ctx.beginPath();
+  ctx.arc(c.x - 3, c.y - 13, 1.5, 0, Math.PI * 2);
+  ctx.arc(c.x + 3, c.y - 13, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f28c28';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 9);
+  ctx.lineTo(c.x + 9, c.y - 6);
+  ctx.lineTo(c.x, c.y - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#17324d';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y + 7, 2, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y + 14, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 2; i += 1) {
+    ctx.fillStyle = i < snowman.hp ? '#e63946' : '#c7dce8';
+    ctx.beginPath();
+    ctx.arc(c.x - 6 + i * 12, c.y - 29, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawEndpoint(point: Point, label: string, color: string, symbol: string): void {
+  ctx.fillStyle = color;
+  ctx.fillRect(point.x * TILE + 2, point.y * TILE + 2, TILE - 4, TILE - 4);
+  const c = center(point);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#17324d';
+  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText(symbol, c.x, c.y - 5);
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.fillText(label, c.x, c.y + 17);
+}
+
+function draw(): void {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (let y = 0; y < ROWS; y += 1) {
+    for (let x = 0; x < COLS; x += 1) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#eef7fb' : '#e4f0f6';
+      ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+      ctx.strokeStyle = '#c8dce8';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
+    }
+  }
+
+  for (const fireKey of campfires) {
+    const fire = pointFromKey(fireKey);
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const point = { x: fire.x + dx, y: fire.y + dy };
+        if (!isInside(point)) continue;
+        ctx.fillStyle = 'rgba(255, 157, 66, 0.16)';
+        ctx.fillRect(point.x * TILE + 3, point.y * TILE + 3, TILE - 6, TILE - 6);
+      }
+    }
+  }
+
+  drawEndpoint(SPAWN, 'IN', '#b9e4f5', '→');
+  drawEndpoint(GOAL, 'GOAL', '#f8d47a', '★');
+
+  if (hover !== null && status === 'playing') {
+    ctx.strokeStyle = '#e76f51';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(hover.x * TILE + 3, hover.y * TILE + 3, TILE - 6, TILE - 6);
+  }
+
+  for (const rockKey of rocks) drawRock(pointFromKey(rockKey));
+  for (const fireKey of campfires) drawCampfire(pointFromKey(fireKey));
+  for (const fireworkKey of fireworks) drawFirework(pointFromKey(fireworkKey));
+  for (const snowman of snowmen) drawSnowman(snowman);
+
+  const now = performance.now();
+  flashes = flashes.filter((flash) => now - flash.born < 450);
+  for (const flash of flashes) {
+    const c = center(flash);
+    const progress = (now - flash.born) / 450;
+    ctx.strokeStyle = `rgba(230, 57, 70, ${1 - progress})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 10 + progress * TILE, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function pointFromPointer(event: PointerEvent): Point | null {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return null;
+  const point = {
+    x: Math.floor(((event.clientX - rect.left) / rect.width) * COLS),
+    y: Math.floor(((event.clientY - rect.top) / rect.height) * ROWS),
+  };
+  return isInside(point) ? point : null;
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  const point = pointFromPointer(event);
+  if (point === null || status !== 'playing') return;
+  event.preventDefault();
+  if (selectedTool === 'remove') removeAt(point);
+  else placeAt(point, selectedTool);
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  hover = pointFromPointer(event);
+});
+
+canvas.addEventListener('pointerleave', () => {
+  hover = null;
+});
+
+for (const button of toolButtons) {
+  button.addEventListener('click', () => {
+    const tool = button.dataset.tool;
+    if (isTool(tool)) selectedTool = tool;
+    updateUI();
+  });
+}
+
+restartButton.addEventListener('click', resetGame);
+
+function frame(now: number): void {
+  const delta = Math.min(now - previousFrame, 100);
+  previousFrame = now;
+
+  if (status === 'playing') {
+    elapsed = Math.min(GAME_DURATION, elapsed + delta);
+    if (elapsed >= GAME_DURATION) {
+      status = 'won';
+      setMessage('You survived 60 seconds! Restart to try a better maze.');
+    } else {
+      spawnClock += delta;
+      if (spawnClock >= SPAWN_INTERVAL) {
+        spawnClock = 0;
+        spawnSnowman();
+      }
+      moveClock += delta;
+      if (moveClock >= MOVE_INTERVAL) {
+        moveClock = 0;
+        moveSnowmen();
+      }
+    }
+  }
+
+  draw();
+  updateUI();
+  requestAnimationFrame(frame);
+}
+
+resetGame();
+requestAnimationFrame(frame);
