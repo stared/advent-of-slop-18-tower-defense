@@ -1,7 +1,7 @@
 import './style.css';
 
 type Point = { x: number; y: number };
-type Snowman = Point & { hp: number };
+type Snowman = Point & { hp: number; previous: Point; moveStarted: number };
 type PlaceTool = 'tree' | 'campfire' | 'firework';
 type Tool = PlaceTool | 'remove';
 type GameStatus = 'playing' | 'won' | 'lost';
@@ -158,7 +158,7 @@ function routeRemains(blocked: Set<string>): boolean {
 
 function spawnSnowman(): void {
   if (trees.has(key(SPAWN)) || snowmen.some((snowman) => key(snowman) === key(SPAWN))) return;
-  snowmen.push({ ...SPAWN, hp: 2 });
+  snowmen.push({ ...SPAWN, hp: 2, previous: { ...SPAWN }, moveStarted: performance.now() });
 }
 
 function nearCampfire(point: Point): boolean {
@@ -184,10 +184,13 @@ function explode(point: Point): void {
 
 function moveSnowmen(): void {
   const occupied = new Set(snowmen.map((snowman) => key(snowman)));
+  const now = performance.now();
 
   for (const snowman of [...snowmen]) {
     if (snowman.hp <= 0) continue;
     occupied.delete(key(snowman));
+    snowman.previous = { x: snowman.x, y: snowman.y };
+    snowman.moveStarted = now;
     const path = findPath(snowman, trees, occupied);
     const next = path?.[1];
     if (next !== undefined) {
@@ -205,7 +208,7 @@ function moveSnowmen(): void {
     if (snowman.hp <= 0) continue;
     if (snowman.x === GOAL.x && snowman.y === GOAL.y) {
       lives = Math.max(0, lives - 1);
-      setMessage('A snowman reached the North Pole!');
+      setMessage("A snowman reached Santa's Workshop!");
       continue;
     }
     remaining.push(snowman);
@@ -227,7 +230,7 @@ function moveSnowmen(): void {
 function placeAt(point: Point, tool: PlaceTool): void {
   if (status !== 'playing') return;
   if (isEndpoint(point)) {
-    setMessage('Keep the entrance and North Pole clear.');
+    setMessage("Keep the entrance and Santa's Workshop clear.");
     return;
   }
 
@@ -403,7 +406,13 @@ function drawFirework(point: Point): void {
 }
 
 function drawSnowman(snowman: Snowman): void {
-  const c = center(snowman);
+  const progress = Math.min(1, Math.max(0, (performance.now() - snowman.moveStarted) / MOVE_INTERVAL));
+  const from = center(snowman.previous);
+  const to = center(snowman);
+  const c = {
+    x: from.x + (to.x - from.x) * progress,
+    y: from.y + (to.y - from.y) * progress,
+  };
   ctx.fillStyle = 'rgba(23, 50, 77, 0.18)';
   ctx.beginPath();
   ctx.ellipse(c.x, c.y + 21, 17, 5, 0, 0, Math.PI * 2);
@@ -502,8 +511,8 @@ function draw(): void {
     }
   }
 
-  drawEndpoint(SPAWN, 'IN', '#b9e4f5', '→');
-  drawEndpoint(GOAL, 'GOAL', '#f8d47a', '★');
+  drawEndpoint(SPAWN, '', '#b9e4f5', '→');
+  drawEndpoint(GOAL, 'SANTA', '#f8d47a', '⌂');
 
   if (hover !== null && status === 'playing') {
     ctx.strokeStyle = '#e76f51';

@@ -1,7 +1,7 @@
 # Snowman March
 
 A minimal tile-based tower defense game for [Advent of AI Slop, Day 18](https://advent-of-slop.quesma.com/day/18/).
-Snowmen march toward the North Pole; survive for 60 seconds.
+Snowmen march toward Santa's Workshop; protect it for 60 seconds.
 
 ## Play
 
