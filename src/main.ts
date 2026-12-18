@@ -2,7 +2,7 @@ import './style.css';
 
 type Point = { x: number; y: number };
 type Snowman = Point & { hp: number };
-type PlaceTool = 'rock' | 'campfire' | 'firework';
+type PlaceTool = 'tree' | 'campfire' | 'firework';
 type Tool = PlaceTool | 'remove';
 type GameStatus = 'playing' | 'won' | 'lost';
 
@@ -30,7 +30,7 @@ const MAZE = [
   '.#...#.....',
   '...........',
 ];
-const INITIAL_SUPPLIES: Record<PlaceTool, number> = { rock: 10, campfire: 3, firework: 2 };
+const INITIAL_SUPPLIES: Record<PlaceTool, number> = { tree: 10, campfire: 3, firework: 2 };
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -51,7 +51,7 @@ app.innerHTML = `
     </div>
     <div class="controls" aria-label="Game controls">
       <div class="tool-grid">
-        <button type="button" class="tool selected" data-tool="rock">Rock <span class="count">10</span></button>
+        <button type="button" class="tool selected" data-tool="tree">Tree <span class="count">10</span></button>
         <button type="button" class="tool" data-tool="campfire">Campfire <span class="count">3</span></button>
         <button type="button" class="tool" data-tool="firework">Firework <span class="count">2</span></button>
         <button type="button" class="tool" data-tool="remove">Remove</button>
@@ -81,12 +81,12 @@ const ctx: CanvasRenderingContext2D = context;
 canvas.width = COLS * TILE;
 canvas.height = ROWS * TILE;
 
-let rocks = new Set<string>();
+let trees = new Set<string>();
 let campfires = new Set<string>();
 let fireworks = new Set<string>();
 let snowmen: Snowman[] = [];
 let supplies: Record<PlaceTool, number> = { ...INITIAL_SUPPLIES };
-let selectedTool: Tool = 'rock';
+let selectedTool: Tool = 'tree';
 let lives = 3;
 let elapsed = 0;
 let spawnClock = 0;
@@ -157,7 +157,7 @@ function routeRemains(blocked: Set<string>): boolean {
 }
 
 function spawnSnowman(): void {
-  if (rocks.has(key(SPAWN)) || snowmen.some((snowman) => key(snowman) === key(SPAWN))) return;
+  if (trees.has(key(SPAWN)) || snowmen.some((snowman) => key(snowman) === key(SPAWN))) return;
   snowmen.push({ ...SPAWN, hp: 2 });
 }
 
@@ -188,7 +188,7 @@ function moveSnowmen(): void {
   for (const snowman of [...snowmen]) {
     if (snowman.hp <= 0) continue;
     occupied.delete(key(snowman));
-    const path = findPath(snowman, rocks, occupied);
+    const path = findPath(snowman, trees, occupied);
     const next = path?.[1];
     if (next !== undefined) {
       snowman.x = next.x;
@@ -237,7 +237,7 @@ function placeAt(point: Point, tool: PlaceTool): void {
   }
 
   const tileKey = key(point);
-  const occupied = rocks.has(tileKey) || campfires.has(tileKey) || fireworks.has(tileKey) ||
+  const occupied = trees.has(tileKey) || campfires.has(tileKey) || fireworks.has(tileKey) ||
     snowmen.some((snowman) => key(snowman) === tileKey);
   if (occupied) {
     setMessage('That tile is already occupied.');
@@ -248,14 +248,14 @@ function placeAt(point: Point, tool: PlaceTool): void {
     return;
   }
 
-  if (tool === 'rock') {
-    const nextRocks = new Set(rocks);
-    nextRocks.add(tileKey);
-    if (!routeRemains(nextRocks)) {
+  if (tool === 'tree') {
+    const nextTrees = new Set(trees);
+    nextTrees.add(tileKey);
+    if (!routeRemains(nextTrees)) {
       setMessage('That would block every route. Leave a path for the snowmen.');
       return;
     }
-    rocks = nextRocks;
+    trees = nextTrees;
   } else if (tool === 'campfire') {
     campfires.add(tileKey);
   } else {
@@ -263,14 +263,14 @@ function placeAt(point: Point, tool: PlaceTool): void {
   }
 
   supplies[tool] -= 1;
-  setMessage(`${tool === 'rock' ? 'Rock' : tool === 'campfire' ? 'Campfire' : 'Firework'} placed.`);
+  setMessage(`${tool === 'tree' ? 'Tree' : tool === 'campfire' ? 'Campfire' : 'Firework'} placed.`);
   updateUI();
 }
 
 function removeAt(point: Point): void {
   const tileKey = key(point);
-  if (rocks.delete(tileKey)) {
-    supplies.rock += 1;
+  if (trees.delete(tileKey)) {
+    supplies.tree += 1;
   } else if (campfires.delete(tileKey)) {
     supplies.campfire += 1;
   } else if (fireworks.delete(tileKey)) {
@@ -284,7 +284,7 @@ function removeAt(point: Point): void {
 }
 
 function isTool(value: string | undefined): value is Tool {
-  return value === 'rock' || value === 'campfire' || value === 'firework' || value === 'remove';
+  return value === 'tree' || value === 'campfire' || value === 'firework' || value === 'remove';
 }
 
 function updateUI(): void {
@@ -303,12 +303,12 @@ function updateUI(): void {
 }
 
 function resetGame(): void {
-  rocks = new Set<string>();
+  trees = new Set<string>();
   campfires = new Set<string>();
   fireworks = new Set<string>();
   snowmen = [];
   supplies = { ...INITIAL_SUPPLIES };
-  selectedTool = 'rock';
+  selectedTool = 'tree';
   lives = 3;
   elapsed = 0;
   spawnClock = 0;
@@ -317,27 +317,47 @@ function resetGame(): void {
   hover = null;
   flashes = [];
   spawnSnowman();
-  setMessage('Place rocks to reroute snowmen. Campfires hurt nearby tiles; fireworks explode on contact.');
+  setMessage('Place trees to reroute snowmen. Campfires hurt nearby tiles; fireworks explode on contact.');
   updateUI();
 }
 
-function drawRock(point: Point): void {
+function drawTree(point: Point): void {
   const c = center(point);
-  ctx.fillStyle = '#71808c';
+  ctx.fillStyle = '#6b4f3a';
+  ctx.fillRect(c.x - 3, c.y + 13, 6, 10);
+  ctx.fillStyle = '#2f7d5b';
   ctx.beginPath();
-  ctx.arc(c.x, c.y + 4, 18, 0, Math.PI * 2);
+  ctx.moveTo(c.x, c.y - 22);
+  ctx.lineTo(c.x - 11, c.y - 7);
+  ctx.lineTo(c.x + 11, c.y - 7);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#a7b4bc';
   ctx.beginPath();
-  ctx.arc(c.x - 5, c.y - 3, 10, 0, Math.PI * 2);
+  ctx.moveTo(c.x, c.y - 13);
+  ctx.lineTo(c.x - 15, c.y + 5);
+  ctx.lineTo(c.x + 15, c.y + 5);
+  ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#52616b';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 2);
+  ctx.lineTo(c.x - 18, c.y + 17);
+  ctx.lineTo(c.x + 18, c.y + 17);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#eaf7fb';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(c.x + 2, c.y - 8);
-  ctx.lineTo(c.x - 2, c.y + 2);
-  ctx.lineTo(c.x + 5, c.y + 9);
+  ctx.moveTo(c.x - 7, c.y - 8);
+  ctx.lineTo(c.x, c.y - 12);
+  ctx.lineTo(c.x + 7, c.y - 8);
+  ctx.moveTo(c.x - 11, c.y + 4);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(c.x + 11, c.y + 4);
   ctx.stroke();
+  ctx.fillStyle = '#f4d57a';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y - 24, 2.5, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawCampfire(point: Point): void {
@@ -491,7 +511,7 @@ function draw(): void {
     ctx.strokeRect(hover.x * TILE + 3, hover.y * TILE + 3, TILE - 6, TILE - 6);
   }
 
-  for (const rockKey of rocks) drawRock(pointFromKey(rockKey));
+  for (const treeKey of trees) drawTree(pointFromKey(treeKey));
   for (const fireKey of campfires) drawCampfire(pointFromKey(fireKey));
   for (const fireworkKey of fireworks) drawFirework(pointFromKey(fireworkKey));
   for (const snowman of snowmen) drawSnowman(snowman);

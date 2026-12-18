@@ -5,7 +5,7 @@ Snowmen march toward the North Pole; survive for 60 seconds.
 
 ## Play
 
-- **Rock** blocks a tile and reroutes snowmen. A rock cannot seal every route.
+- **Tree** blocks a tile and reroutes snowmen. A tree cannot seal every route.
 - **Campfire** damages snowmen in the surrounding eight tiles on each march.
 - **Firework** explodes when a snowman steps on it, damaging nearby snowmen.
 - **Remove** takes an item back and refunds its supply.
