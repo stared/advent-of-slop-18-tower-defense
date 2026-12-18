@@ -20,6 +20,16 @@ const DIRECTIONS: Point[] = [
   { x: 0, y: -1 },
   { x: -1, y: 0 },
 ];
+// A fixed, original maze. S and G are the entrance and North Pole.
+const MAZE = [
+  '...........',
+  '.#####.###.',
+  '.....#...#.',
+  'S###.#.#..G',
+  '...#.#.###.',
+  '.#...#.....',
+  '...........',
+];
 const INITIAL_SUPPLIES: Record<PlaceTool, number> = { rock: 10, campfire: 3, firework: 2 };
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -114,6 +124,10 @@ function isInside(point: Point): boolean {
   return point.x >= 0 && point.x < COLS && point.y >= 0 && point.y < ROWS;
 }
 
+function isMazeWall(point: Point): boolean {
+  return MAZE[point.y]?.[point.x] === '#';
+}
+
 function isEndpoint(point: Point): boolean {
   return (point.x === SPAWN.x && point.y === SPAWN.y) || (point.x === GOAL.x && point.y === GOAL.y);
 }
@@ -143,7 +157,7 @@ function findPath(start: Point, blocked: Set<string>, occupied: Set<string> = ne
     for (const direction of DIRECTIONS) {
       const next = { x: current.x + direction.x, y: current.y + direction.y };
       const nextKey = key(next);
-      if (!isInside(next) || visited.has(nextKey) || blocked.has(nextKey) || occupied.has(nextKey)) continue;
+      if (!isInside(next) || isMazeWall(next) || visited.has(nextKey) || blocked.has(nextKey) || occupied.has(nextKey)) continue;
       visited.add(nextKey);
       previous.set(nextKey, current);
       queue.push(next);
@@ -229,6 +243,11 @@ function placeAt(point: Point, tool: PlaceTool): void {
   if (status !== 'playing') return;
   if (isEndpoint(point)) {
     setMessage('Keep the entrance and North Pole clear.');
+    return;
+  }
+
+  if (isMazeWall(point)) {
+    setMessage('That is a fixed maze wall.');
     return;
   }
 
@@ -450,8 +469,16 @@ function draw(): void {
 
   for (let y = 0; y < ROWS; y += 1) {
     for (let x = 0; x < COLS; x += 1) {
-      ctx.fillStyle = (x + y) % 2 === 0 ? '#eef7fb' : '#e4f0f6';
-      ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+      const point = { x, y };
+      if (isMazeWall(point)) {
+        ctx.fillStyle = '#9fb3c8';
+        ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+        ctx.fillStyle = '#c7d5e0';
+        ctx.fillRect(x * TILE + 5, y * TILE + 5, TILE - 10, 5);
+      } else {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#eef7fb' : '#e4f0f6';
+        ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
       ctx.strokeStyle = '#c8dce8';
       ctx.lineWidth = 1;
       ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
