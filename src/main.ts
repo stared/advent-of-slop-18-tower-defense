@@ -37,41 +37,26 @@ if (app === null) throw new Error('Missing #app in index.html');
 
 app.innerHTML = `
   <div class="game-shell">
-    <header class="game-header">
-      <div>
-        <p class="eyebrow">Day 18 · Tower defense</p>
-        <h1>Snowman March</h1>
-      </div>
+    <div class="hud">
+      <span class="game-title">SNOWMAN MARCH</span>
       <div class="stats" aria-label="Game status">
         <span>Time <strong id="time">60</strong>s</span>
         <span>Lives <strong id="lives">♥♥♥</strong></span>
         <span>Snowmen <strong id="snowman-count">1</strong></span>
       </div>
-    </header>
-    <p class="instructions">
-      Snowmen march one tile at a time toward the North Pole. Build a maze, survive 60 seconds,
-      and keep them from reaching the goal.
-    </p>
-    <div class="game-layout">
-      <div class="canvas-wrap">
-        <canvas id="game" aria-label="Tile-based snowman tower defense game"></canvas>
+      <button id="restart" class="restart" type="button">Restart</button>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="game" aria-label="Tile-based snowman tower defense game"></canvas>
+    </div>
+    <div class="controls" aria-label="Game controls">
+      <div class="tool-grid">
+        <button type="button" class="tool selected" data-tool="rock">Rock <span class="count">10</span></button>
+        <button type="button" class="tool" data-tool="campfire">Campfire <span class="count">3</span></button>
+        <button type="button" class="tool" data-tool="firework">Firework <span class="count">2</span></button>
+        <button type="button" class="tool" data-tool="remove">Remove</button>
       </div>
-      <aside class="controls" aria-label="Game controls">
-        <div class="tool-grid">
-          <button type="button" class="tool selected" data-tool="rock">Rock <span class="count">10</span></button>
-          <button type="button" class="tool" data-tool="campfire">Campfire <span class="count">3</span></button>
-          <button type="button" class="tool" data-tool="firework">Firework <span class="count">2</span></button>
-          <button type="button" class="tool" data-tool="remove">Remove</button>
-        </div>
-        <p class="tool-help">
-          <strong>Rock</strong> blocks and reroutes.<br />
-          <strong>Campfire</strong> hurts snowmen in nearby tiles.<br />
-          <strong>Firework</strong> explodes when stepped on.
-        </p>
-        <p id="message" class="message" role="status"></p>
-        <button id="restart" class="restart" type="button">Restart</button>
-        <p class="hint">Click a tile to place · Remove refunds the item</p>
-      </aside>
+      <p id="message" class="message" role="status"></p>
     </div>
   </div>
 `;
