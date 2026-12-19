@@ -53,10 +53,34 @@ app.innerHTML = `
     </div>
     <div class="controls" aria-label="Game controls">
       <div class="tool-grid">
-        <button type="button" class="tool selected" data-tool="tree">Tree <span class="price">2</span></button>
-        <button type="button" class="tool" data-tool="campfire">Campfire <span class="price">4</span></button>
-        <button type="button" class="tool" data-tool="firework">Firework <span class="price">3</span></button>
-        <button type="button" class="tool" data-tool="remove">Remove</button>
+        <button type="button" class="tool selected" data-tool="tree">
+          <img class="tool-image" src="./icons/tree.svg" alt="" />
+          <span class="tool-copy">
+            <span class="tool-heading"><strong>Tree</strong><span class="price">2 gold</span></span>
+            <span class="tool-description">Blocks a tile and reroutes snowmen.</span>
+          </span>
+        </button>
+        <button type="button" class="tool" data-tool="campfire">
+          <img class="tool-image" src="./icons/campfire.svg" alt="" />
+          <span class="tool-copy">
+            <span class="tool-heading"><strong>Campfire</strong><span class="price">4 gold</span></span>
+            <span class="tool-description">Hurts snowmen on nearby tiles.</span>
+          </span>
+        </button>
+        <button type="button" class="tool" data-tool="firework">
+          <img class="tool-image" src="./icons/firework.svg" alt="" />
+          <span class="tool-copy">
+            <span class="tool-heading"><strong>Firework</strong><span class="price">3 gold</span></span>
+            <span class="tool-description">Explodes for damage when stepped on.</span>
+          </span>
+        </button>
+        <button type="button" class="tool" data-tool="remove">
+          <img class="tool-image" src="./icons/remove.svg" alt="" />
+          <span class="tool-copy">
+            <span class="tool-heading"><strong>Remove</strong><span class="price">Refund</span></span>
+            <span class="tool-description">Takes back an item for its gold.</span>
+          </span>
+        </button>
       </div>
       <p id="message" class="message" role="status"></p>
     </div>
@@ -318,7 +342,7 @@ function updateUI(): void {
     if (!isTool(tool)) continue;
     button.classList.toggle('selected', tool === selectedTool);
     const price = button.querySelector<HTMLElement>('.price');
-    if (price !== null) price.textContent = tool === 'remove' ? '' : String(COSTS[tool]);
+    if (price !== null) price.textContent = tool === 'remove' ? 'Refund' : `${COSTS[tool]} gold`;
     button.disabled = status !== 'playing' || (tool !== 'remove' && gold < COSTS[tool]);
   }
 }
