@@ -8,7 +8,9 @@ type GameStatus = 'playing' | 'won' | 'lost';
 
 const COLS = 11;
 const ROWS = 7;
-const TILE = 56;
+const TILE = 8;
+const PAD_X = 4;
+const MAX_SNOWMAN_HP = 2;
 const SPAWN: Point = { x: 0, y: 3 };
 const GOAL: Point = { x: COLS - 1, y: 3 };
 const GAME_DURATION = 60_000;
@@ -105,16 +107,19 @@ const toolButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[da
 const context = canvas.getContext('2d');
 if (context === null) throw new Error('Canvas 2D is not available');
 const ctx: CanvasRenderingContext2D = context;
+ctx.imageSmoothingEnabled = false;
 
-canvas.width = COLS * TILE;
+canvas.width = COLS * TILE + PAD_X * 2;
 canvas.height = ROWS * TILE;
 
 function resizeCanvas(): void {
   const rect = canvasWrap.getBoundingClientRect();
-  const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-  if (!Number.isFinite(scale) || scale <= 0) return;
-  canvas.style.width = `${canvas.width * scale}px`;
-  canvas.style.height = `${canvas.height * scale}px`;
+  const availableScale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+  if (!Number.isFinite(availableScale) || availableScale <= 0) return;
+  // Keep every art pixel the same size: integer scale, with unused space as bars.
+  const scale = availableScale >= 1 ? Math.floor(availableScale) : availableScale;
+  canvas.style.width = `${Math.floor(canvas.width * scale)}px`;
+  canvas.style.height = `${Math.floor(canvas.height * scale)}px`;
 }
 
 new ResizeObserver(resizeCanvas).observe(canvasWrap);
@@ -198,7 +203,7 @@ function routeRemains(blocked: Set<string>): boolean {
 
 function spawnSnowman(): void {
   if (trees.has(key(SPAWN)) || snowmen.some((snowman) => key(snowman) === key(SPAWN))) return;
-  snowmen.push({ ...SPAWN, hp: 2, previous: { ...SPAWN }, moveStarted: performance.now() });
+  snowmen.push({ ...SPAWN, hp: MAX_SNOWMAN_HP, previous: { ...SPAWN }, moveStarted: performance.now() });
 }
 
 function nearCampfire(point: Point): boolean {
@@ -366,233 +371,230 @@ function resetGame(): void {
   updateUI();
 }
 
+// One small, fixed palette for the world and its effects. Light falls from the top left.
+const PIXEL = {
+  night: '#17324d',
+  deep: '#24445c',
+  blue: '#52616b',
+  blueLight: '#71808c',
+  iceDark: '#6f8fa3',
+  ice: '#a9c0d0',
+  snowShadow: '#b8d4e2',
+  snow: '#e4f0f6',
+  snowLight: '#f4f8fb',
+  white: '#ffffff',
+  trunkDark: '#4b3540',
+  trunk: '#6b4f3a',
+  trunkLight: '#9a6a4a',
+  pineDark: '#1f5a4c',
+  pine: '#2f7d5b',
+  pineLight: '#3f9568',
+  goldDark: '#a86f32',
+  gold: '#f4d57a',
+  goldLight: '#ffd166',
+  orange: '#f77f00',
+  redDark: '#8f2d3c',
+  red: '#e63946',
+  cream: '#f1faee',
+  warm: '#d8c6a8',
+} as const;
+
+function rect(x: number, y: number, width: number, height: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+}
+
+// Pixel discs are made from horizontal clusters, never smoothed circles.
+function pixelDisc(cx: number, cy: number, radius: number, color: string): void {
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    const half = Math.floor(Math.sqrt(radius * radius - dy * dy));
+    rect(cx - half, cy + dy, half * 2 + 1, 1, color);
+  }
+}
+
+function pixelTriangle(cx: number, top: number, halfBase: number, height: number, color: string): void {
+  for (let row = 0; row < height; row += 1) {
+    const half = Math.floor(((row + 1) * halfBase) / height);
+    rect(cx - half, top + row, half * 2 + 1, 1, color);
+  }
+}
+
 function drawTree(point: Point): void {
   const c = center(point);
-  ctx.fillStyle = '#6b4f3a';
-  ctx.fillRect(c.x - 3, c.y + 13, 6, 10);
-  ctx.fillStyle = '#2f7d5b';
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 22);
-  ctx.lineTo(c.x - 11, c.y - 7);
-  ctx.lineTo(c.x + 11, c.y - 7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 13);
-  ctx.lineTo(c.x - 15, c.y + 5);
-  ctx.lineTo(c.x + 15, c.y + 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 2);
-  ctx.lineTo(c.x - 18, c.y + 17);
-  ctx.lineTo(c.x + 18, c.y + 17);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#eaf7fb';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(c.x - 7, c.y - 8);
-  ctx.lineTo(c.x, c.y - 12);
-  ctx.lineTo(c.x + 7, c.y - 8);
-  ctx.moveTo(c.x - 11, c.y + 4);
-  ctx.lineTo(c.x, c.y);
-  ctx.lineTo(c.x + 11, c.y + 4);
-  ctx.stroke();
-  ctx.fillStyle = '#f4d57a';
-  ctx.beginPath();
-  ctx.arc(c.x, c.y - 24, 2.5, 0, Math.PI * 2);
-  ctx.fill();
+  rect(c.x - 1, c.y + 3, 2, 4, PIXEL.trunkDark);
+  rect(c.x - 1, c.y + 3, 1, 3, PIXEL.trunkLight);
+  pixelTriangle(c.x, c.y - 7, 2, 4, PIXEL.pineDark);
+  pixelTriangle(c.x - 1, c.y - 6, 2, 4, PIXEL.pine);
+  pixelTriangle(c.x, c.y - 3, 3, 5, PIXEL.pineDark);
+  pixelTriangle(c.x - 1, c.y - 2, 3, 5, PIXEL.pine);
+  rect(c.x - 2, c.y - 6, 2, 1, PIXEL.snowLight);
+  rect(c.x - 3, c.y - 2, 3, 1, PIXEL.snow);
+  rect(c.x - 1, c.y + 1, 2, 1, PIXEL.snowLight);
+  rect(c.x + 2, c.y - 1, 1, 2, PIXEL.pineDark);
+  rect(c.x, c.y - 8, 1, 1, PIXEL.goldLight);
 }
 
 function drawCampfire(point: Point): void {
   const c = center(point);
-  ctx.fillStyle = '#52616b';
-  ctx.fillRect(c.x - 17, c.y + 14, 34, 8);
-  ctx.fillStyle = '#71808c';
-  ctx.fillRect(c.x - 17, c.y + 14, 10, 8);
-  ctx.fillRect(c.x + 7, c.y + 14, 10, 8);
-  ctx.strokeStyle = '#7b4a2d';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(c.x - 14, c.y + 13);
-  ctx.lineTo(c.x + 14, c.y + 3);
-  ctx.moveTo(c.x - 14, c.y + 3);
-  ctx.lineTo(c.x + 14, c.y + 13);
-  ctx.stroke();
-  ctx.fillStyle = '#f77f00';
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 21);
-  ctx.quadraticCurveTo(c.x + 18, c.y - 2, c.x, c.y + 11);
-  ctx.quadraticCurveTo(c.x - 18, c.y - 2, c.x, c.y - 21);
-  ctx.fill();
-  ctx.fillStyle = '#ffd166';
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 10);
-  ctx.quadraticCurveTo(c.x + 8, c.y, c.x, c.y + 7);
-  ctx.quadraticCurveTo(c.x - 8, c.y, c.x, c.y - 10);
-  ctx.fill();
+  const flicker = Math.floor(performance.now() / 180) % 2;
+  rect(c.x - 4, c.y + 4, 8, 2, PIXEL.blue);
+  rect(c.x - 4, c.y + 4, 3, 1, PIXEL.blueLight);
+  rect(c.x - 3, c.y + 3, 6, 1, PIXEL.trunkDark);
+  rect(c.x - 2, c.y + 2, 5, 1, PIXEL.trunk);
+  rect(c.x - 1, c.y + 3, 4, 1, PIXEL.trunkLight);
+  rect(c.x - 1 + flicker, c.y - 7, 2, 2, PIXEL.orange);
+  rect(c.x - 2, c.y - 5, 4, 3, PIXEL.orange);
+  rect(c.x - 3, c.y - 3, 6, 5, PIXEL.red);
+  rect(c.x - 2, c.y + 2, 4, 1, PIXEL.redDark);
+  rect(c.x - 1, c.y - 4, 2, 4, PIXEL.goldLight);
+  rect(c.x - 2, c.y - 1, 2, 3, PIXEL.gold);
+  rect(c.x + 1, c.y - 1, 1, 3, PIXEL.orange);
+  rect(c.x - 3, c.y - 6, 1, 1, PIXEL.gold);
+  rect(c.x + 2, c.y - 5, 1, 1, PIXEL.orange);
 }
 
 function drawFirework(point: Point): void {
   const c = center(point);
-  ctx.fillStyle = '#52616b';
-  ctx.fillRect(c.x - 13, c.y + 13, 26, 7);
-  ctx.fillStyle = '#71808c';
-  ctx.fillRect(c.x - 13, c.y + 13, 26, 2);
-  ctx.fillStyle = '#e63946';
-  ctx.fillRect(c.x - 8, c.y - 12, 16, 25);
-  ctx.fillStyle = '#f1faee';
-  ctx.fillRect(c.x - 8, c.y - 3, 16, 5);
-  ctx.strokeStyle = '#f4a261';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 12);
-  ctx.lineTo(c.x + 5, c.y - 21);
-  ctx.moveTo(c.x + 5, c.y - 21);
-  ctx.lineTo(c.x + 11, c.y - 18);
-  ctx.moveTo(c.x + 5, c.y - 21);
-  ctx.lineTo(c.x + 2, c.y - 27);
-  ctx.stroke();
+  rect(c.x - 3, c.y + 4, 7, 2, PIXEL.blue);
+  rect(c.x - 3, c.y + 4, 7, 1, PIXEL.blueLight);
+  rect(c.x - 2, c.y - 2, 4, 6, PIXEL.redDark);
+  rect(c.x - 1, c.y - 2, 3, 6, PIXEL.red);
+  rect(c.x - 1, c.y, 3, 1, PIXEL.cream);
+  rect(c.x - 1, c.y - 4, 2, 2, PIXEL.goldDark);
+  rect(c.x, c.y - 5, 1, 1, PIXEL.orange);
+  rect(c.x + 1, c.y - 6, 1, 1, PIXEL.goldLight);
+  rect(c.x + 2, c.y - 5, 1, 1, PIXEL.red);
 }
 
 function drawSnowman(snowman: Snowman): void {
-  const progress = Math.min(1, Math.max(0, (performance.now() - snowman.moveStarted) / MOVE_INTERVAL));
+  const now = performance.now();
+  const progress = Math.min(1, Math.max(0, (now - snowman.moveStarted) / MOVE_INTERVAL));
   const from = center(snowman.previous);
   const to = center(snowman);
+  // Round the camera position to whole art pixels; never scale or rotate the sprite.
   const c = {
-    x: from.x + (to.x - from.x) * progress,
-    y: from.y + (to.y - from.y) * progress,
+    x: Math.round(from.x + (to.x - from.x) * progress),
+    y: Math.round(from.y + (to.y - from.y) * progress),
   };
-  ctx.fillStyle = 'rgba(23, 50, 77, 0.18)';
-  ctx.beginPath();
-  ctx.ellipse(c.x, c.y + 21, 17, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const step = Math.floor(now / 180) % 2;
 
-  ctx.strokeStyle = '#6b4f3a';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(c.x - 12, c.y + 5);
-  ctx.lineTo(c.x - 23, c.y - 3);
-  ctx.moveTo(c.x + 12, c.y + 5);
-  ctx.lineTo(c.x + 23, c.y - 3);
-  ctx.stroke();
+  rect(c.x - 4, c.y + 7, 8, 1, PIXEL.deep);
+  rect(c.x - 3, c.y + 8, 6, 1, PIXEL.deep);
+  rect(c.x - 6, c.y + 1 - step, 3, 1, PIXEL.trunkDark);
+  rect(c.x - 7, c.y - step, 2, 1, PIXEL.trunk);
+  rect(c.x + 4, c.y + 1 + step, 3, 1, PIXEL.trunkDark);
+  rect(c.x + 6, c.y + step, 2, 1, PIXEL.trunk);
 
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#b8d4e2';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(c.x, c.y + 9, 15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(c.x, c.y - 11, 10, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  pixelDisc(c.x, c.y + 3, 4, PIXEL.snowShadow);
+  pixelDisc(c.x - 1, c.y + 2, 3, PIXEL.snow);
+  rect(c.x - 3, c.y + 5, 6, 1, PIXEL.snowShadow);
+  pixelDisc(c.x, c.y - 4, 3, PIXEL.snowShadow);
+  pixelDisc(c.x - 1, c.y - 5, 2, PIXEL.snowLight);
 
-  ctx.fillStyle = '#17324d';
-  ctx.beginPath();
-  ctx.arc(c.x - 3, c.y - 13, 1.5, 0, Math.PI * 2);
-  ctx.arc(c.x + 3, c.y - 13, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#f28c28';
-  ctx.beginPath();
-  ctx.moveTo(c.x, c.y - 9);
-  ctx.lineTo(c.x + 9, c.y - 6);
-  ctx.lineTo(c.x, c.y - 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#17324d';
-  ctx.beginPath();
-  ctx.arc(c.x, c.y + 7, 2, 0, Math.PI * 2);
-  ctx.arc(c.x, c.y + 14, 2, 0, Math.PI * 2);
-  ctx.fill();
+  rect(c.x - 2, c.y - 5, 1, 1, PIXEL.night);
+  rect(c.x + 1, c.y - 5, 1, 1, PIXEL.night);
+  rect(c.x, c.y - 4, 3, 1, PIXEL.orange);
+  rect(c.x + 3, c.y - 4, 1, 1, PIXEL.goldDark);
+  rect(c.x - 3, c.y - 1, 6, 1, PIXEL.redDark);
+  rect(c.x - 2, c.y - 1, 4, 1, PIXEL.red);
+  rect(c.x + 2, c.y, 1, 2, PIXEL.red);
 
-  for (let i = 0; i < 2; i += 1) {
-    ctx.fillStyle = i < snowman.hp ? '#e63946' : '#c7dce8';
-    ctx.beginPath();
-    ctx.arc(c.x - 6 + i * 12, c.y - 29, 3, 0, Math.PI * 2);
-    ctx.fill();
+  // Health is two coat buttons on the belly. A hit removes one button completely.
+  for (let i = 0; i < MAX_SNOWMAN_HP; i += 1) {
+    if (i >= snowman.hp) continue;
+    const x = c.x - 3 + i * 4;
+    const y = c.y + 3;
+    rect(x - 1, y - 1, 3, 3, PIXEL.redDark);
+    rect(x, y, 2, 2, PIXEL.red);
+    rect(x, y, 1, 1, PIXEL.cream);
   }
 }
 
-function drawEndpoint(point: Point, label: string, color: string, symbol: string): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(point.x * TILE + 2, point.y * TILE + 2, TILE - 4, TILE - 4);
+function drawSpawn(point: Point): void {
+  const x = point.x * TILE;
+  const y = point.y * TILE;
   const c = center(point);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#17324d';
-  ctx.font = 'bold 22px system-ui, sans-serif';
-  ctx.fillText(symbol, c.x, c.y - 5);
-  ctx.font = 'bold 10px system-ui, sans-serif';
-  ctx.fillText(label, c.x, c.y + 17);
+  rect(x, y, TILE, TILE, PIXEL.ice);
+  rect(x, y, TILE, 1, PIXEL.snowLight);
+  rect(x, y, 1, TILE, PIXEL.snowLight);
+  rect(c.x - 3, c.y - 1, 5, 2, PIXEL.night);
+  rect(c.x + 1, c.y - 3, 2, 2, PIXEL.night);
+  rect(c.x + 1, c.y + 1, 2, 2, PIXEL.night);
+  rect(c.x + 3, c.y - 1, 1, 2, PIXEL.night);
 }
 
 function drawWorkshop(point: Point): void {
+  const x = point.x * TILE;
+  const y = point.y * TILE;
   const c = center(point);
-  ctx.fillStyle = '#f8d47a';
-  ctx.fillRect(point.x * TILE + 2, point.y * TILE + 2, TILE - 4, TILE - 4);
-  ctx.fillStyle = '#b8232f';
-  ctx.fillRect(c.x - 16, c.y - 2, 32, 20);
-  ctx.fillStyle = '#f4f8fb';
-  ctx.beginPath();
-  ctx.moveTo(c.x - 21, c.y - 2);
-  ctx.lineTo(c.x, c.y - 20);
-  ctx.lineTo(c.x + 21, c.y - 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#17324d';
-  ctx.fillRect(c.x - 4, c.y + 7, 8, 11);
-  ctx.fillStyle = '#ffd166';
-  ctx.fillRect(c.x - 12, c.y + 2, 5, 5);
-  ctx.fillRect(c.x + 7, c.y + 2, 5, 5);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold 8px ui-monospace, monospace';
-  ctx.fillText('SANTA', c.x, c.y + 23);
+  rect(x, y, TILE, TILE, PIXEL.gold);
+  rect(x, y, TILE, 1, PIXEL.goldLight);
+  rect(x, y, 1, TILE, PIXEL.goldLight);
+  rect(c.x - 3, c.y - 1, 6, 7, PIXEL.redDark);
+  rect(c.x - 2, c.y - 1, 5, 6, PIXEL.red);
+  pixelTriangle(c.x, c.y - 7, 3, 6, PIXEL.redDark);
+  pixelTriangle(c.x - 1, c.y - 6, 3, 5, PIXEL.red);
+  rect(c.x - 1, c.y - 7, 3, 1, PIXEL.snowLight);
+  rect(c.x - 3, c.y - 4, 2, 1, PIXEL.snow);
+  rect(c.x + 2, c.y - 6, 1, 3, PIXEL.trunkDark);
+  rect(c.x - 1, c.y + 2, 2, 4, PIXEL.night);
+  rect(c.x - 3, c.y + 1, 1, 2, PIXEL.goldLight);
+  rect(c.x + 2, c.y + 1, 1, 2, PIXEL.goldLight);
 }
 
 function draw(): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(PAD_X, 0);
 
   for (let y = 0; y < ROWS; y += 1) {
     for (let x = 0; x < COLS; x += 1) {
       const point = { x, y };
+      const px = x * TILE;
+      const py = y * TILE;
       if (isMazeWall(point)) {
-        ctx.fillStyle = '#60788c';
-        ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-        ctx.fillStyle = '#a9c0d0';
-        ctx.fillRect(x * TILE + 5, y * TILE + 5, TILE - 10, 5);
+        rect(px, py, TILE, TILE, PIXEL.blue);
+        rect(px, py, TILE, 1, PIXEL.blueLight);
+        rect(px, py, 1, TILE, PIXEL.blueLight);
+        rect(px, py + TILE - 1, TILE, 1, PIXEL.night);
+        rect(px + TILE - 1, py, 1, TILE, PIXEL.night);
+        rect(px + 2, py + 3, 4, 1, PIXEL.iceDark);
+        rect(px + 1, py + 6, 2, 1, PIXEL.blueLight);
       } else {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#e4f0f6' : '#d5e7f0';
-        ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+        rect(px, py, TILE, TILE, (x + y) % 2 === 0 ? PIXEL.snow : PIXEL.snowLight);
+        rect(px, py, TILE, 1, PIXEL.ice);
+        rect(px, py, 1, TILE, PIXEL.ice);
+        if ((x * 7 + y * 11) % 5 === 0) rect(px + 2, py + 5, 1, 1, PIXEL.snowShadow);
+        if ((x * 3 + y * 5) % 7 === 0) rect(px + 6, py + 2, 1, 1, PIXEL.white);
       }
-      ctx.strokeStyle = '#c8dce8';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
     }
   }
 
+  // Flat palette rings show the campfire's reach without translucent gradients.
   for (const fireKey of campfires) {
     const fire = pointFromKey(fireKey);
     for (let dy = -1; dy <= 1; dy += 1) {
       for (let dx = -1; dx <= 1; dx += 1) {
         const point = { x: fire.x + dx, y: fire.y + dy };
-        if (!isInside(point)) continue;
-        ctx.fillStyle = 'rgba(255, 157, 66, 0.16)';
-        ctx.fillRect(point.x * TILE + 3, point.y * TILE + 3, TILE - 6, TILE - 6);
+        if (!isInside(point) || isMazeWall(point)) continue;
+        const px = point.x * TILE;
+        const py = point.y * TILE;
+        rect(px + 1, py + 1, TILE - 2, TILE - 2, PIXEL.warm);
+        rect(px + 1, py + 1, TILE - 2, 1, PIXEL.goldLight);
       }
     }
   }
 
-  drawEndpoint(SPAWN, '', '#b9e4f5', '→');
+  drawSpawn(SPAWN);
   drawWorkshop(GOAL);
 
   if (hover !== null && status === 'playing') {
-    ctx.strokeStyle = '#e76f51';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(hover.x * TILE + 3, hover.y * TILE + 3, TILE - 6, TILE - 6);
+    const x = hover.x * TILE;
+    const y = hover.y * TILE;
+    rect(x, y, TILE, 1, PIXEL.orange);
+    rect(x, y + TILE - 1, TILE, 1, PIXEL.orange);
+    rect(x, y, 1, TILE, PIXEL.orange);
+    rect(x + TILE - 1, y, 1, TILE, PIXEL.orange);
   }
 
   for (const treeKey of trees) drawTree(pointFromKey(treeKey));
@@ -605,20 +607,24 @@ function draw(): void {
   for (const flash of flashes) {
     const c = center(flash);
     const progress = (now - flash.born) / 450;
-    ctx.strokeStyle = `rgba(230, 57, 70, ${1 - progress})`;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, 10 + progress * TILE, 0, Math.PI * 2);
-    ctx.stroke();
+    const radius = Math.floor(2 + progress * 8);
+    const color = progress < 0.33 ? PIXEL.goldLight : progress < 0.66 ? PIXEL.orange : PIXEL.red;
+    rect(c.x - radius, c.y - radius, radius * 2, 1, color);
+    rect(c.x - radius, c.y + radius, radius * 2, 1, color);
+    rect(c.x - radius, c.y - radius, 1, radius * 2, color);
+    rect(c.x + radius, c.y - radius, 1, radius * 2, color);
   }
+  ctx.restore();
 }
 
 function pointFromPointer(event: PointerEvent): Point | null {
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return null;
+  const artX = ((event.clientX - rect.left) / rect.width) * canvas.width - PAD_X;
+  const artY = ((event.clientY - rect.top) / rect.height) * canvas.height;
   const point = {
-    x: Math.floor(((event.clientX - rect.left) / rect.width) * COLS),
-    y: Math.floor(((event.clientY - rect.top) / rect.height) * ROWS),
+    x: Math.floor(artX / TILE),
+    y: Math.floor(artY / TILE),
   };
   return isInside(point) ? point : null;
 }

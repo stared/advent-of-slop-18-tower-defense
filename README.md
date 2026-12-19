@@ -10,11 +10,12 @@ Snowmen move continuously toward Santa's Workshop; protect it for 60 seconds.
 - **Firework — 3 gold** explodes when a snowman steps on it, damaging nearby snowmen.
 - **Remove** takes an item back and refunds its gold.
 
-Click a tool, then click a tile. You start with 20 gold and three lives.
+Click a tool, then click a tile. You start with 20 gold and three lives. Each snowman shows its remaining health as red buttons on its belly; every hit removes one button.
 
 ## Sources
 
-No external data, images, or sounds are used. All game graphics are drawn with Canvas.
+- Pixel-art technique: [How to Make Real Pixel Art Games with AI](https://mopan.ai/blog/how-to-make-real-pixel-art-games-with-ai).
+- Game sprites are original code-drawn Canvas pixel art; item icons are original SVG. No external data, pictures, or sounds are used.
 
 ## How it was made
 

@@ -79,9 +79,9 @@ button {
   justify-content: center;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid #294252;
-  border-radius: 6px;
-  background: #101f2b;
+  border: 2px solid #294252;
+  border-radius: 0;
+  background: #17324d;
 }
 
 canvas {
@@ -90,6 +90,7 @@ canvas {
   max-height: 100%;
   cursor: crosshair;
   touch-action: none;
+  image-rendering: pixelated;
 }
 
 .controls {
@@ -112,7 +113,7 @@ canvas {
   min-height: 76px;
   padding: 10px;
   border: 1px solid #294252;
-  border-radius: 5px;
+  border-radius: 0;
   background: #122636;
   color: #b9d2df;
   cursor: pointer;
@@ -121,9 +122,9 @@ canvas {
 }
 
 .tool-image {
-  flex: 0 0 48px;
-  width: 48px;
-  height: 48px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
   image-rendering: pixelated;
 }
 
@@ -213,8 +214,8 @@ canvas {
   }
 
   .tool-image {
-    flex-basis: 40px;
-    width: 40px;
-    height: 40px;
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
   }
 }
