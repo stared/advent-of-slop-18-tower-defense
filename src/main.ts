@@ -9,7 +9,8 @@ type GameStatus = 'playing' | 'won' | 'lost';
 const COLS = 11;
 const ROWS = 7;
 const TILE = 32;
-const PAD_X = 16;
+// Sprites fit inside their tiles, so the board needs no extra side padding.
+const PAD_X = 0;
 const MAX_SNOWMAN_HP = 2;
 const SPAWN: Point = { x: 0, y: 3 };
 const GOAL: Point = { x: COLS - 1, y: 3 };
@@ -50,8 +51,11 @@ app.innerHTML = `
       </div>
       <button id="restart" class="restart" type="button">Restart</button>
     </div>
-    <div class="canvas-wrap">
-      <canvas id="game" aria-label="Tile-based snowman tower defense game"></canvas>
+    <div class="board-frame">
+      <div class="canvas-wrap">
+        <canvas id="game" aria-label="Tile-based snowman tower defense game"></canvas>
+        <p id="message" class="message" role="status"></p>
+      </div>
     </div>
     <div class="controls" aria-label="Game controls">
       <div class="tool-grid">
@@ -84,7 +88,6 @@ app.innerHTML = `
           </span>
         </button>
       </div>
-      <p id="message" class="message" role="status"></p>
     </div>
   </div>
 `;
@@ -96,6 +99,7 @@ function required<T extends Element>(selector: string): T {
 }
 
 const canvas = required<HTMLCanvasElement>('#game');
+const boardFrame = required<HTMLElement>('.board-frame');
 const canvasWrap = required<HTMLElement>('.canvas-wrap');
 const messageElement = required<HTMLElement>('#message');
 const timeElement = required<HTMLElement>('#time');
@@ -113,13 +117,14 @@ canvas.width = COLS * TILE + PAD_X * 2;
 canvas.height = ROWS * TILE;
 
 function resizeCanvas(): void {
-  const rect = canvasWrap.getBoundingClientRect();
-  const availableScale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-  if (!Number.isFinite(availableScale) || availableScale <= 0) return;
-  // Keep every art pixel the same size: integer scale, with unused space as bars.
-  const scale = availableScale >= 1 ? Math.floor(availableScale) : availableScale;
-  const width = `${Math.floor(canvas.width * scale)}px`;
-  const height = `${Math.floor(canvas.height * scale)}px`;
+  const style = getComputedStyle(canvasWrap);
+  const borderWidth = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+  const availableWidth = boardFrame.clientWidth - borderWidth;
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0) return;
+  // Fill the board frame; the compact shell caps the desktop scale at 2×.
+  const scale = Math.min(2, availableWidth / canvas.width);
+  const width = `${Math.max(1, Math.floor(canvas.width * scale))}px`;
+  const height = `${Math.max(1, Math.floor(canvas.height * scale))}px`;
   if (canvas.style.width !== width) canvas.style.width = width;
   if (canvas.style.height !== height) canvas.style.height = height;
 }
@@ -134,7 +139,7 @@ function scheduleResize(): void {
   });
 }
 
-new ResizeObserver(scheduleResize).observe(canvasWrap);
+new ResizeObserver(scheduleResize).observe(boardFrame);
 window.addEventListener('resize', scheduleResize);
 resizeCanvas();
 void document.fonts.ready.then(scheduleResize);
@@ -153,6 +158,7 @@ let status: GameStatus = 'playing';
 let hover: Point | null = null;
 let flashes: Array<Point & { born: number }> = [];
 let previousFrame = performance.now();
+let messageTimer: number | undefined;
 
 function key(point: Point): string {
   return `${point.x},${point.y}`;
@@ -229,6 +235,16 @@ function nearCampfire(point: Point): boolean {
 
 function setMessage(text: string): void {
   messageElement.textContent = text;
+  messageElement.hidden = false;
+  if (messageTimer !== undefined) window.clearTimeout(messageTimer);
+  messageTimer = undefined;
+  // Game-over messages stay visible; instructions and build feedback are temporary.
+  if (status === 'playing') {
+    messageTimer = window.setTimeout(() => {
+      messageElement.hidden = true;
+      messageTimer = undefined;
+    }, 5000);
+  }
 }
 
 function explode(point: Point): void {
@@ -494,45 +510,42 @@ function drawSnowman(snowman: Snowman): void {
   // Motion stays on whole art pixels; the sprite is never scaled or rotated.
   const c = {
     x: Math.round(from.x + (to.x - from.x) * progress),
-    y: Math.max(26, Math.min(ROWS * TILE - 30, Math.round(from.y + (to.y - from.y) * progress))),
+    y: Math.round(from.y + (to.y - from.y) * progress),
   };
   const step = Math.floor(now / 180) % 2;
 
-  rect(c.x - 12, c.y + 25, 24, 3, PIXEL.deep);
-  rect(c.x - 9, c.y + 28, 18, 2, PIXEL.deep);
-  rect(c.x - 20, c.y + 5 - step * 2, 10, 4, PIXEL.trunkDark);
-  rect(c.x - 25, c.y + 1 - step * 2, 8, 4, PIXEL.trunk);
-  rect(c.x - 26, c.y - 3 - step * 2, 4, 5, PIXEL.trunk);
-  rect(c.x + 11, c.y + 5 + step * 2, 10, 4, PIXEL.trunkDark);
-  rect(c.x + 18, c.y + 1 + step * 2, 8, 4, PIXEL.trunk);
-  rect(c.x + 23, c.y - 3 + step * 2, 4, 5, PIXEL.trunk);
+  // The complete sprite, including arms and feet, fits inside one 32-pixel tile.
+  rect(c.x - 8, c.y + 13, 16, 2, PIXEL.deep);
+  rect(c.x - 5, c.y + 15, 10, 1, PIXEL.deep);
+  rect(c.x - 15, c.y + 2 - step, 6, 2, PIXEL.trunkDark);
+  rect(c.x - 15, c.y - 1 - step, 3, 3, PIXEL.trunk);
+  rect(c.x + 9, c.y + 2 + step, 6, 2, PIXEL.trunkDark);
+  rect(c.x + 12, c.y - 1 + step, 3, 3, PIXEL.trunk);
 
-  pixelDisc(c.x, c.y + 10, 15, PIXEL.snowShadow);
-  pixelDisc(c.x - 3, c.y + 8, 12, PIXEL.snow);
-  rect(c.x - 10, c.y + 20, 20, 3, PIXEL.snowShadow);
-  rect(c.x - 10, c.y - 1, 7, 3, PIXEL.snowLight);
-  pixelDisc(c.x, c.y - 12, 11, PIXEL.snowShadow);
-  pixelDisc(c.x - 3, c.y - 14, 8, PIXEL.snowLight);
+  pixelDisc(c.x, c.y + 6, 8, PIXEL.snowShadow);
+  pixelDisc(c.x - 2, c.y + 5, 6, PIXEL.snow);
+  rect(c.x - 6, c.y + 13, 12, 2, PIXEL.snowShadow);
+  pixelDisc(c.x, c.y - 7, 7, PIXEL.snowShadow);
+  pixelDisc(c.x - 2, c.y - 8, 5, PIXEL.snowLight);
 
-  rect(c.x - 7, c.y - 16, 4, 4, PIXEL.night);
-  rect(c.x + 4, c.y - 16, 4, 4, PIXEL.night);
-  rect(c.x, c.y - 12, 10, 4, PIXEL.orange);
-  rect(c.x + 10, c.y - 11, 3, 3, PIXEL.goldDark);
-  rect(c.x - 10, c.y - 3, 20, 4, PIXEL.redDark);
-  rect(c.x - 8, c.y - 3, 16, 2, PIXEL.red);
-  rect(c.x + 6, c.y, 4, 8, PIXEL.red);
-  rect(c.x - 8, c.y - 1, 5, 2, PIXEL.gold);
+  rect(c.x - 4, c.y - 9, 2, 2, PIXEL.night);
+  rect(c.x + 3, c.y - 9, 2, 2, PIXEL.night);
+  rect(c.x, c.y - 6, 5, 2, PIXEL.orange);
+  rect(c.x + 5, c.y - 5, 2, 2, PIXEL.goldDark);
+  rect(c.x - 7, c.y - 1, 14, 2, PIXEL.redDark);
+  rect(c.x - 6, c.y - 1, 12, 1, PIXEL.red);
+  rect(c.x - 6, c.y - 2, 4, 1, PIXEL.gold);
 
   // Two coat buttons are the health display. Damage removes one completely.
   for (let i = 0; i < MAX_SNOWMAN_HP; i += 1) {
     if (i >= snowman.hp) continue;
-    const x = c.x - 10 + i * 14;
-    const y = c.y + 8;
-    rect(x - 2, y - 2, 8, 8, PIXEL.redDark);
-    rect(x, y, 6, 6, PIXEL.red);
+    const x = c.x - 5 + i * 6;
+    const y = c.y + 5;
+    rect(x - 1, y - 1, 6, 6, PIXEL.redDark);
+    rect(x, y, 4, 4, PIXEL.red);
     rect(x + 1, y + 1, 1, 1, PIXEL.cream);
-    rect(x + 1, y + 3, 1, 2, PIXEL.night);
-    rect(x + 4, y + 3, 1, 2, PIXEL.night);
+    rect(x + 1, y + 2, 1, 1, PIXEL.night);
+    rect(x + 3, y + 2, 1, 1, PIXEL.night);
   }
 }
 
