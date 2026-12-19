@@ -10,14 +10,15 @@ const css = `
     max-width: 100vw;
     white-space: nowrap;
     background: #0f3b2d;
-    font: 700 0.8125rem/1.2 system-ui, sans-serif;
+    border-bottom: 2px solid #e2ab2f;
+    font: 400 8px/1.4 'Press Start 2P', monospace;
   }
   a,
   button {
     flex: none;
   }
   a {
-    padding: 0.35rem 0.6rem;
+    padding: 6px 8px;
     color: #f6ecd6;
     text-decoration: none;
   }
@@ -40,7 +41,7 @@ const css = `
   }
   button {
     border: 0;
-    padding: 0.35rem 0.6rem;
+    padding: 6px 8px;
     background: none;
     color: #e2ab2f;
     font: inherit;
@@ -61,6 +62,7 @@ const css = `
     display: flex;
     flex-direction: column;
     background: #0f3b2d;
+    border: 2px solid #e2ab2f;
   }
   .menu[hidden] {
     display: none;
@@ -70,12 +72,29 @@ const css = `
     display: flex;
     align-items: center;
     gap: 0.5em;
-    padding: 0.4rem 0.75rem;
+    padding: 7px 9px;
   }
   svg {
     width: 1em;
     height: 1em;
     fill: currentColor;
+  }
+  @media (max-width: 600px) {
+    nav {
+      overflow: hidden;
+      font-size: 6px;
+    }
+    a,
+    button {
+      padding: 5px 6px;
+    }
+    .site,
+    .name {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 `;
 

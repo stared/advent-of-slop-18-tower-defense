@@ -8,8 +8,8 @@ type GameStatus = 'playing' | 'won' | 'lost';
 
 const COLS = 11;
 const ROWS = 7;
-const TILE = 8;
-const PAD_X = 4;
+const TILE = 32;
+const PAD_X = 16;
 const MAX_SNOWMAN_HP = 2;
 const SPAWN: Point = { x: 0, y: 3 };
 const GOAL: Point = { x: COLS - 1, y: 3 };
@@ -45,7 +45,7 @@ app.innerHTML = `
       <div class="stats" aria-label="Game status">
         <span>Time <strong id="time">60</strong>s</span>
         <span>Gold <strong id="gold">20</strong></span>
-        <span>Lives <strong id="lives">♥♥♥</strong></span>
+        <span>Lives <strong id="lives">3</strong></span>
         <span>Snowmen <strong id="snowman-count">1</strong></span>
       </div>
       <button id="restart" class="restart" type="button">Restart</button>
@@ -118,13 +118,26 @@ function resizeCanvas(): void {
   if (!Number.isFinite(availableScale) || availableScale <= 0) return;
   // Keep every art pixel the same size: integer scale, with unused space as bars.
   const scale = availableScale >= 1 ? Math.floor(availableScale) : availableScale;
-  canvas.style.width = `${Math.floor(canvas.width * scale)}px`;
-  canvas.style.height = `${Math.floor(canvas.height * scale)}px`;
+  const width = `${Math.floor(canvas.width * scale)}px`;
+  const height = `${Math.floor(canvas.height * scale)}px`;
+  if (canvas.style.width !== width) canvas.style.width = width;
+  if (canvas.style.height !== height) canvas.style.height = height;
 }
 
-new ResizeObserver(resizeCanvas).observe(canvasWrap);
-window.addEventListener('resize', resizeCanvas);
+let resizeQueued = false;
+function scheduleResize(): void {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => {
+    resizeQueued = false;
+    resizeCanvas();
+  });
+}
+
+new ResizeObserver(scheduleResize).observe(canvasWrap);
+window.addEventListener('resize', scheduleResize);
 resizeCanvas();
+void document.fonts.ready.then(scheduleResize);
 
 let trees = new Set<string>();
 let campfires = new Set<string>();
@@ -339,7 +352,7 @@ function isTool(value: string | undefined): value is Tool {
 function updateUI(): void {
   timeElement.textContent = String(Math.max(0, Math.ceil((GAME_DURATION - elapsed) / 1000)));
   goldElement.textContent = String(gold);
-  livesElement.textContent = '♥'.repeat(lives) + '♡'.repeat(3 - lives);
+  livesElement.textContent = String(lives);
   snowmanCountElement.textContent = String(snowmen.length);
 
   for (const button of toolButtons) {
@@ -421,49 +434,56 @@ function pixelTriangle(cx: number, top: number, halfBase: number, height: number
 
 function drawTree(point: Point): void {
   const c = center(point);
-  rect(c.x - 1, c.y + 3, 2, 4, PIXEL.trunkDark);
-  rect(c.x - 1, c.y + 3, 1, 3, PIXEL.trunkLight);
-  pixelTriangle(c.x, c.y - 7, 2, 4, PIXEL.pineDark);
-  pixelTriangle(c.x - 1, c.y - 6, 2, 4, PIXEL.pine);
-  pixelTriangle(c.x, c.y - 3, 3, 5, PIXEL.pineDark);
-  pixelTriangle(c.x - 1, c.y - 2, 3, 5, PIXEL.pine);
-  rect(c.x - 2, c.y - 6, 2, 1, PIXEL.snowLight);
-  rect(c.x - 3, c.y - 2, 3, 1, PIXEL.snow);
-  rect(c.x - 1, c.y + 1, 2, 1, PIXEL.snowLight);
-  rect(c.x + 2, c.y - 1, 1, 2, PIXEL.pineDark);
-  rect(c.x, c.y - 8, 1, 1, PIXEL.goldLight);
+  // Keep edge tiles inside the board while preserving the sprite's pixel grid.
+  const y = Math.max(16, Math.min(ROWS * TILE - 16, c.y));
+  rect(c.x - 4, y + 8, 8, 7, PIXEL.trunkDark);
+  rect(c.x - 4, y + 8, 3, 6, PIXEL.trunkLight);
+  pixelTriangle(c.x, y - 14, 4, 8, PIXEL.pineDark);
+  pixelTriangle(c.x - 2, y - 13, 4, 8, PIXEL.pine);
+  pixelTriangle(c.x, y - 8, 7, 10, PIXEL.pineDark);
+  pixelTriangle(c.x - 2, y - 7, 6, 9, PIXEL.pine);
+  pixelTriangle(c.x, y - 2, 10, 12, PIXEL.pineDark);
+  pixelTriangle(c.x - 3, y - 1, 8, 10, PIXEL.pine);
+  rect(c.x - 5, y - 12, 6, 2, PIXEL.snowLight);
+  rect(c.x - 8, y - 5, 8, 2, PIXEL.snow);
+  rect(c.x - 10, y + 3, 9, 2, PIXEL.snowLight);
+  rect(c.x + 6, y - 2, 3, 5, PIXEL.pineDark);
+  rect(c.x - 1, y - 15, 3, 2, PIXEL.goldLight);
 }
 
 function drawCampfire(point: Point): void {
   const c = center(point);
+  const y = Math.max(18, Math.min(ROWS * TILE - 18, c.y));
   const flicker = Math.floor(performance.now() / 180) % 2;
-  rect(c.x - 4, c.y + 4, 8, 2, PIXEL.blue);
-  rect(c.x - 4, c.y + 4, 3, 1, PIXEL.blueLight);
-  rect(c.x - 3, c.y + 3, 6, 1, PIXEL.trunkDark);
-  rect(c.x - 2, c.y + 2, 5, 1, PIXEL.trunk);
-  rect(c.x - 1, c.y + 3, 4, 1, PIXEL.trunkLight);
-  rect(c.x - 1 + flicker, c.y - 7, 2, 2, PIXEL.orange);
-  rect(c.x - 2, c.y - 5, 4, 3, PIXEL.orange);
-  rect(c.x - 3, c.y - 3, 6, 5, PIXEL.red);
-  rect(c.x - 2, c.y + 2, 4, 1, PIXEL.redDark);
-  rect(c.x - 1, c.y - 4, 2, 4, PIXEL.goldLight);
-  rect(c.x - 2, c.y - 1, 2, 3, PIXEL.gold);
-  rect(c.x + 1, c.y - 1, 1, 3, PIXEL.orange);
-  rect(c.x - 3, c.y - 6, 1, 1, PIXEL.gold);
-  rect(c.x + 2, c.y - 5, 1, 1, PIXEL.orange);
+  rect(c.x - 12, y + 10, 24, 6, PIXEL.blue);
+  rect(c.x - 12, y + 10, 8, 2, PIXEL.blueLight);
+  rect(c.x - 9, y + 7, 18, 4, PIXEL.trunkDark);
+  rect(c.x - 6, y + 5, 12, 4, PIXEL.trunk);
+  rect(c.x - 3, y + 8, 9, 2, PIXEL.trunkLight);
+  rect(c.x - 3 + flicker * 2, y - 16, 6, 6, PIXEL.orange);
+  rect(c.x - 6, y - 10, 12, 8, PIXEL.orange);
+  rect(c.x - 9, y - 4, 18, 12, PIXEL.red);
+  rect(c.x - 6, y + 8, 12, 3, PIXEL.redDark);
+  rect(c.x - 3, y - 8, 6, 10, PIXEL.goldLight);
+  rect(c.x - 6, y - 1, 6, 7, PIXEL.gold);
+  rect(c.x + 3, y - 1, 3, 7, PIXEL.orange);
+  rect(c.x - 9, y - 12, 3, 3, PIXEL.gold);
+  rect(c.x + 7, y - 10, 3, 3, PIXEL.orange);
 }
 
 function drawFirework(point: Point): void {
   const c = center(point);
-  rect(c.x - 3, c.y + 4, 7, 2, PIXEL.blue);
-  rect(c.x - 3, c.y + 4, 7, 1, PIXEL.blueLight);
-  rect(c.x - 2, c.y - 2, 4, 6, PIXEL.redDark);
-  rect(c.x - 1, c.y - 2, 3, 6, PIXEL.red);
-  rect(c.x - 1, c.y, 3, 1, PIXEL.cream);
-  rect(c.x - 1, c.y - 4, 2, 2, PIXEL.goldDark);
-  rect(c.x, c.y - 5, 1, 1, PIXEL.orange);
-  rect(c.x + 1, c.y - 6, 1, 1, PIXEL.goldLight);
-  rect(c.x + 2, c.y - 5, 1, 1, PIXEL.red);
+  const y = Math.max(18, Math.min(ROWS * TILE - 18, c.y));
+  rect(c.x - 10, y + 10, 22, 6, PIXEL.blue);
+  rect(c.x - 10, y + 10, 22, 2, PIXEL.blueLight);
+  rect(c.x - 7, y - 6, 14, 16, PIXEL.redDark);
+  rect(c.x - 4, y - 6, 10, 16, PIXEL.red);
+  rect(c.x - 4, y, 10, 4, PIXEL.cream);
+  rect(c.x - 4, y - 10, 8, 4, PIXEL.goldDark);
+  rect(c.x - 1, y - 14, 4, 4, PIXEL.orange);
+  rect(c.x + 3, y - 17, 3, 3, PIXEL.goldLight);
+  rect(c.x + 7, y - 14, 3, 3, PIXEL.red);
+  rect(c.x - 7, y - 3, 3, 8, PIXEL.redDark);
 }
 
 function drawSnowman(snowman: Snowman): void {
@@ -471,42 +491,48 @@ function drawSnowman(snowman: Snowman): void {
   const progress = Math.min(1, Math.max(0, (now - snowman.moveStarted) / MOVE_INTERVAL));
   const from = center(snowman.previous);
   const to = center(snowman);
-  // Round the camera position to whole art pixels; never scale or rotate the sprite.
+  // Motion stays on whole art pixels; the sprite is never scaled or rotated.
   const c = {
     x: Math.round(from.x + (to.x - from.x) * progress),
-    y: Math.round(from.y + (to.y - from.y) * progress),
+    y: Math.max(26, Math.min(ROWS * TILE - 30, Math.round(from.y + (to.y - from.y) * progress))),
   };
   const step = Math.floor(now / 180) % 2;
 
-  rect(c.x - 4, c.y + 7, 8, 1, PIXEL.deep);
-  rect(c.x - 3, c.y + 8, 6, 1, PIXEL.deep);
-  rect(c.x - 6, c.y + 1 - step, 3, 1, PIXEL.trunkDark);
-  rect(c.x - 7, c.y - step, 2, 1, PIXEL.trunk);
-  rect(c.x + 4, c.y + 1 + step, 3, 1, PIXEL.trunkDark);
-  rect(c.x + 6, c.y + step, 2, 1, PIXEL.trunk);
+  rect(c.x - 12, c.y + 25, 24, 3, PIXEL.deep);
+  rect(c.x - 9, c.y + 28, 18, 2, PIXEL.deep);
+  rect(c.x - 20, c.y + 5 - step * 2, 10, 4, PIXEL.trunkDark);
+  rect(c.x - 25, c.y + 1 - step * 2, 8, 4, PIXEL.trunk);
+  rect(c.x - 26, c.y - 3 - step * 2, 4, 5, PIXEL.trunk);
+  rect(c.x + 11, c.y + 5 + step * 2, 10, 4, PIXEL.trunkDark);
+  rect(c.x + 18, c.y + 1 + step * 2, 8, 4, PIXEL.trunk);
+  rect(c.x + 23, c.y - 3 + step * 2, 4, 5, PIXEL.trunk);
 
-  pixelDisc(c.x, c.y + 3, 4, PIXEL.snowShadow);
-  pixelDisc(c.x - 1, c.y + 2, 3, PIXEL.snow);
-  rect(c.x - 3, c.y + 5, 6, 1, PIXEL.snowShadow);
-  pixelDisc(c.x, c.y - 4, 3, PIXEL.snowShadow);
-  pixelDisc(c.x - 1, c.y - 5, 2, PIXEL.snowLight);
+  pixelDisc(c.x, c.y + 10, 15, PIXEL.snowShadow);
+  pixelDisc(c.x - 3, c.y + 8, 12, PIXEL.snow);
+  rect(c.x - 10, c.y + 20, 20, 3, PIXEL.snowShadow);
+  rect(c.x - 10, c.y - 1, 7, 3, PIXEL.snowLight);
+  pixelDisc(c.x, c.y - 12, 11, PIXEL.snowShadow);
+  pixelDisc(c.x - 3, c.y - 14, 8, PIXEL.snowLight);
 
-  rect(c.x - 2, c.y - 5, 1, 1, PIXEL.night);
-  rect(c.x + 1, c.y - 5, 1, 1, PIXEL.night);
-  rect(c.x, c.y - 4, 3, 1, PIXEL.orange);
-  rect(c.x + 3, c.y - 4, 1, 1, PIXEL.goldDark);
-  rect(c.x - 3, c.y - 1, 6, 1, PIXEL.redDark);
-  rect(c.x - 2, c.y - 1, 4, 1, PIXEL.red);
-  rect(c.x + 2, c.y, 1, 2, PIXEL.red);
+  rect(c.x - 7, c.y - 16, 4, 4, PIXEL.night);
+  rect(c.x + 4, c.y - 16, 4, 4, PIXEL.night);
+  rect(c.x, c.y - 12, 10, 4, PIXEL.orange);
+  rect(c.x + 10, c.y - 11, 3, 3, PIXEL.goldDark);
+  rect(c.x - 10, c.y - 3, 20, 4, PIXEL.redDark);
+  rect(c.x - 8, c.y - 3, 16, 2, PIXEL.red);
+  rect(c.x + 6, c.y, 4, 8, PIXEL.red);
+  rect(c.x - 8, c.y - 1, 5, 2, PIXEL.gold);
 
-  // Health is two coat buttons on the belly. A hit removes one button completely.
+  // Two coat buttons are the health display. Damage removes one completely.
   for (let i = 0; i < MAX_SNOWMAN_HP; i += 1) {
     if (i >= snowman.hp) continue;
-    const x = c.x - 3 + i * 4;
-    const y = c.y + 3;
-    rect(x - 1, y - 1, 3, 3, PIXEL.redDark);
-    rect(x, y, 2, 2, PIXEL.red);
-    rect(x, y, 1, 1, PIXEL.cream);
+    const x = c.x - 10 + i * 14;
+    const y = c.y + 8;
+    rect(x - 2, y - 2, 8, 8, PIXEL.redDark);
+    rect(x, y, 6, 6, PIXEL.red);
+    rect(x + 1, y + 1, 1, 1, PIXEL.cream);
+    rect(x + 1, y + 3, 1, 2, PIXEL.night);
+    rect(x + 4, y + 3, 1, 2, PIXEL.night);
   }
 }
 
@@ -515,12 +541,12 @@ function drawSpawn(point: Point): void {
   const y = point.y * TILE;
   const c = center(point);
   rect(x, y, TILE, TILE, PIXEL.ice);
-  rect(x, y, TILE, 1, PIXEL.snowLight);
-  rect(x, y, 1, TILE, PIXEL.snowLight);
-  rect(c.x - 3, c.y - 1, 5, 2, PIXEL.night);
-  rect(c.x + 1, c.y - 3, 2, 2, PIXEL.night);
-  rect(c.x + 1, c.y + 1, 2, 2, PIXEL.night);
-  rect(c.x + 3, c.y - 1, 1, 2, PIXEL.night);
+  rect(x, y, TILE, 2, PIXEL.snowLight);
+  rect(x, y, 2, TILE, PIXEL.snowLight);
+  rect(c.x - 10, c.y - 3, 18, 6, PIXEL.night);
+  rect(c.x + 5, c.y - 9, 6, 6, PIXEL.night);
+  rect(c.x + 5, c.y + 3, 6, 6, PIXEL.night);
+  rect(c.x + 11, c.y - 3, 3, 6, PIXEL.night);
 }
 
 function drawWorkshop(point: Point): void {
@@ -528,18 +554,20 @@ function drawWorkshop(point: Point): void {
   const y = point.y * TILE;
   const c = center(point);
   rect(x, y, TILE, TILE, PIXEL.gold);
-  rect(x, y, TILE, 1, PIXEL.goldLight);
-  rect(x, y, 1, TILE, PIXEL.goldLight);
-  rect(c.x - 3, c.y - 1, 6, 7, PIXEL.redDark);
-  rect(c.x - 2, c.y - 1, 5, 6, PIXEL.red);
-  pixelTriangle(c.x, c.y - 7, 3, 6, PIXEL.redDark);
-  pixelTriangle(c.x - 1, c.y - 6, 3, 5, PIXEL.red);
-  rect(c.x - 1, c.y - 7, 3, 1, PIXEL.snowLight);
-  rect(c.x - 3, c.y - 4, 2, 1, PIXEL.snow);
-  rect(c.x + 2, c.y - 6, 1, 3, PIXEL.trunkDark);
-  rect(c.x - 1, c.y + 2, 2, 4, PIXEL.night);
-  rect(c.x - 3, c.y + 1, 1, 2, PIXEL.goldLight);
-  rect(c.x + 2, c.y + 1, 1, 2, PIXEL.goldLight);
+  rect(x, y, TILE, 2, PIXEL.goldLight);
+  rect(x, y, 2, TILE, PIXEL.goldLight);
+  rect(c.x - 10, c.y - 2, 20, 18, PIXEL.redDark);
+  rect(c.x - 7, c.y - 2, 17, 16, PIXEL.red);
+  pixelTriangle(c.x, c.y - 16, 12, 14, PIXEL.redDark);
+  pixelTriangle(c.x - 3, c.y - 13, 10, 12, PIXEL.red);
+  rect(c.x - 4, c.y - 16, 9, 3, PIXEL.snowLight);
+  rect(c.x - 11, c.y - 7, 7, 3, PIXEL.snow);
+  rect(c.x + 7, c.y - 14, 4, 10, PIXEL.trunkDark);
+  rect(c.x - 3, c.y + 5, 6, 11, PIXEL.night);
+  rect(c.x - 8, c.y + 2, 4, 6, PIXEL.goldLight);
+  rect(c.x + 5, c.y + 2, 4, 6, PIXEL.goldLight);
+  rect(c.x - 7, c.y + 3, 2, 2, PIXEL.cream);
+  rect(c.x + 6, c.y + 3, 2, 2, PIXEL.cream);
 }
 
 function draw(): void {
@@ -554,18 +582,22 @@ function draw(): void {
       const py = y * TILE;
       if (isMazeWall(point)) {
         rect(px, py, TILE, TILE, PIXEL.blue);
-        rect(px, py, TILE, 1, PIXEL.blueLight);
-        rect(px, py, 1, TILE, PIXEL.blueLight);
-        rect(px, py + TILE - 1, TILE, 1, PIXEL.night);
-        rect(px + TILE - 1, py, 1, TILE, PIXEL.night);
-        rect(px + 2, py + 3, 4, 1, PIXEL.iceDark);
-        rect(px + 1, py + 6, 2, 1, PIXEL.blueLight);
+        rect(px, py, TILE, 3, PIXEL.blueLight);
+        rect(px, py, 3, TILE, PIXEL.blueLight);
+        rect(px, py + TILE - 3, TILE, 3, PIXEL.night);
+        rect(px + TILE - 3, py, 3, TILE, PIXEL.night);
+        rect(px + 5, py + 10, 22, 2, PIXEL.iceDark);
+        rect(px + 5, py + 21, 22, 2, PIXEL.iceDark);
+        rect(px + 14, py + 3, 2, 7, PIXEL.blueLight);
+        rect(px + 7, py + 12, 2, 9, PIXEL.blueLight);
+        rect(px + 23, py + 12, 2, 9, PIXEL.blueLight);
+        rect(px + 15, py + 23, 2, 6, PIXEL.blueLight);
       } else {
         rect(px, py, TILE, TILE, (x + y) % 2 === 0 ? PIXEL.snow : PIXEL.snowLight);
-        rect(px, py, TILE, 1, PIXEL.ice);
-        rect(px, py, 1, TILE, PIXEL.ice);
-        if ((x * 7 + y * 11) % 5 === 0) rect(px + 2, py + 5, 1, 1, PIXEL.snowShadow);
-        if ((x * 3 + y * 5) % 7 === 0) rect(px + 6, py + 2, 1, 1, PIXEL.white);
+        rect(px, py, TILE, 2, PIXEL.ice);
+        rect(px, py, 2, TILE, PIXEL.ice);
+        if ((x * 7 + y * 11) % 5 === 0) rect(px + 8, py + 16, 2, 2, PIXEL.snowShadow);
+        if ((x * 3 + y * 5) % 7 === 0) rect(px + 23, py + 7, 2, 2, PIXEL.white);
       }
     }
   }
@@ -579,8 +611,8 @@ function draw(): void {
         if (!isInside(point) || isMazeWall(point)) continue;
         const px = point.x * TILE;
         const py = point.y * TILE;
-        rect(px + 1, py + 1, TILE - 2, TILE - 2, PIXEL.warm);
-        rect(px + 1, py + 1, TILE - 2, 1, PIXEL.goldLight);
+        rect(px + 3, py + 3, TILE - 6, TILE - 6, PIXEL.warm);
+        rect(px + 3, py + 3, TILE - 6, 2, PIXEL.goldLight);
       }
     }
   }
@@ -591,10 +623,10 @@ function draw(): void {
   if (hover !== null && status === 'playing') {
     const x = hover.x * TILE;
     const y = hover.y * TILE;
-    rect(x, y, TILE, 1, PIXEL.orange);
-    rect(x, y + TILE - 1, TILE, 1, PIXEL.orange);
-    rect(x, y, 1, TILE, PIXEL.orange);
-    rect(x + TILE - 1, y, 1, TILE, PIXEL.orange);
+    rect(x, y, TILE, 3, PIXEL.orange);
+    rect(x, y + TILE - 3, TILE, 3, PIXEL.orange);
+    rect(x, y, 3, TILE, PIXEL.orange);
+    rect(x + TILE - 3, y, 3, TILE, PIXEL.orange);
   }
 
   for (const treeKey of trees) drawTree(pointFromKey(treeKey));
@@ -607,12 +639,12 @@ function draw(): void {
   for (const flash of flashes) {
     const c = center(flash);
     const progress = (now - flash.born) / 450;
-    const radius = Math.floor(2 + progress * 8);
+    const radius = Math.floor(6 + progress * 24);
     const color = progress < 0.33 ? PIXEL.goldLight : progress < 0.66 ? PIXEL.orange : PIXEL.red;
-    rect(c.x - radius, c.y - radius, radius * 2, 1, color);
-    rect(c.x - radius, c.y + radius, radius * 2, 1, color);
-    rect(c.x - radius, c.y - radius, 1, radius * 2, color);
-    rect(c.x + radius, c.y - radius, 1, radius * 2, color);
+    rect(c.x - radius, c.y - radius, radius * 2, 3, color);
+    rect(c.x - radius, c.y + radius, radius * 2, 3, color);
+    rect(c.x - radius, c.y - radius, 3, radius * 2, color);
+    rect(c.x + radius, c.y - radius, 3, radius * 2, color);
   }
   ctx.restore();
 }

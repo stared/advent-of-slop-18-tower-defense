@@ -15,6 +15,7 @@ Click a tool, then click a tile. You start with 20 gold and three lives. Each sn
 ## Sources
 
 - Pixel-art technique: [How to Make Real Pixel Art Games with AI](https://mopan.ai/blog/how-to-make-real-pixel-art-games-with-ai).
+- Pixel font: [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P), licensed under SIL OFL 1.1; the license is included in `public/fonts/OFL.txt`.
 - Game sprites are original code-drawn Canvas pixel art; item icons are original SVG. No external data, pictures, or sounds are used.
 
 ## How it was made
